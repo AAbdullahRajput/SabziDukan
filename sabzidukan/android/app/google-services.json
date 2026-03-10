@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "488418802850",
+    "project_id": "sabzidukan-7ed15",
+    "storage_bucket": "sabzidukan-7ed15.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:488418802850:android:7d5af02d5039a493f32bfb",
+        "android_client_info": {
+          "package_name": "com.example.sabzidukan"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB3J72Me6hGi-XfRs7jS6dmUQ5YK_Kd_As"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
