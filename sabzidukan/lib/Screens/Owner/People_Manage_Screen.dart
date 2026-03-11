@@ -10,6 +10,1285 @@ const Color textDark    = Color(0xFF1A2E22);
 const Color textMuted   = Color(0xFF7A9080);
 
 // ═══════════════════════════════════════════════════════════════
+// SCREEN 0A — MANAGER LIST  (Owner)
+// ═══════════════════════════════════════════════════════════════
+class ManagerListScreen extends StatefulWidget {
+  const ManagerListScreen({super.key});
+  @override
+  State<ManagerListScreen> createState() => _ManagerListScreenState();
+}
+
+class _ManagerListScreenState extends State<ManagerListScreen> {
+  bool   _isUrdu    = false;
+  bool   _isLoading = true;
+  String? _errorMsg;
+  List<Map<String, dynamic>> _managers = [];
+  List<Map<String, dynamic>> _filtered  = [];
+  String _activeFilter = 'All';
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _searchCtrl.addListener(_onSearch);
+  }
+
+  @override
+  void dispose() { _searchCtrl.dispose(); super.dispose(); }
+
+  Future<void> _load() async {
+    setState(() { _isLoading = true; _errorMsg = null; });
+    try {
+      final res = await ApiService.getManagers();
+      if (res['success'] == true) {
+        final list = List<Map<String, dynamic>>.from(res['data'] ?? []);
+        setState(() { _managers = list; _isLoading = false; });
+        _onSearch();
+      } else {
+        setState(() { _errorMsg = res['message'] ?? 'Failed'; _isLoading = false; });
+      }
+    } catch (e) {
+      setState(() { _errorMsg = 'Connection failed.'; _isLoading = false; });
+    }
+  }
+
+  void _onSearch() {
+    final q = _searchCtrl.text.toLowerCase();
+    setState(() {
+      var base = _managers;
+      if (_activeFilter == 'Active')  base = _managers.where((m) => m['is_active'] == 1 || m['is_active'] == true).toList();
+      if (_activeFilter == 'Removed') base = _managers.where((m) => m['is_active'] == 0 || m['is_active'] == false).toList();
+      _filtered = q.isEmpty ? base : base.where((m) =>
+        (m['full_name'] ?? '').toString().toLowerCase().contains(q) ||
+        (m['unique_id'] ?? '').toString().toLowerCase().contains(q) ||
+        (m['phone']    ?? '').toString().contains(q)).toList();
+    });
+  }
+
+  String _fmt(dynamic v) {
+    final d = double.tryParse(v?.toString() ?? '0') ?? 0;
+    if (d == 0) return 'Rs 0';
+    final s = d.toStringAsFixed(0);
+    final buf = StringBuffer();
+    int start = s.length % 3;
+    if (start > 0) buf.write(s.substring(0, start));
+    for (int i = start; i < s.length; i += 3) { if (buf.isNotEmpty) buf.write(','); buf.write(s.substring(i, i + 3)); }
+    return 'Rs $buf';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: _isUrdu ? TextDirection.rtl : TextDirection.ltr,
+      child: Scaffold(
+        backgroundColor: cream,
+        body: Column(children: [
+          _buildHeader(),
+          _buildFilters(),
+          _buildSearch(),
+          Expanded(child: _buildBody()),
+        ]),
+      ),
+    );
+  }
+
+  Widget _buildHeader() => Container(
+    decoration: const BoxDecoration(
+      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [greenDark, greenMid]),
+    ),
+    child: SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+        child: Row(children: [
+          GestureDetector(
+            onTap: () => Navigator.pop(context),
+            child: Container(width: 38, height: 38,
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.15), borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5)),
+              child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_isUrdu ? 'مینیجر فہرست' : 'Manager List',
+              style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+            Text('${_filtered.length} ${_isUrdu ? "مینیجر" : "managers"}',
+              style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 11, fontWeight: FontWeight.w600)),
+          ])),
+          GestureDetector(
+            onTap: () => setState(() => _isUrdu = !_isUrdu),
+            child: Container(
+              margin: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5)),
+              child: Text(_isUrdu ? 'EN' : 'اردو',
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+            ),
+          ),
+          GestureDetector(
+            onTap: () async {
+              await Navigator.push(context,
+                MaterialPageRoute(builder: (_) => AddEditManagerScreen(isUrdu: _isUrdu)));
+              _load();
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: greenAccent, borderRadius: BorderRadius.circular(20),
+                boxShadow: [BoxShadow(color: greenAccent.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 3))]),
+              child: Row(children: [
+                const Icon(Icons.add_rounded, color: Colors.white, size: 16),
+                const SizedBox(width: 4),
+                Text(_isUrdu ? 'شامل' : 'Add',
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+    ),
+  );
+
+  Widget _buildFilters() {
+    final filters = [
+      {'key': 'All',     'en': 'All',     'ur': 'سب'},
+      {'key': 'Active',  'en': 'Active',  'ur': 'فعال'},
+      {'key': 'Removed', 'en': 'Removed', 'ur': 'ہٹائے'},
+    ];
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(children: filters.map((f) {
+        final sel = _activeFilter == f['key'];
+        Color col = f['key'] == 'Removed' ? const Color(0xFFEF4444) : f['key'] == 'Active' ? greenAccent : textMuted;
+        return GestureDetector(
+          onTap: () { setState(() => _activeFilter = f['key']!); _onSearch(); },
+          child: Container(
+            margin: const EdgeInsets.only(right: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: sel ? col : col.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: sel ? Colors.transparent : col.withOpacity(0.3), width: 1.5)),
+            child: Text(_isUrdu ? (f['ur'] ?? '') : (f['en'] ?? ''),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: sel ? Colors.white : col)),
+          ),
+        );
+      }).toList()),
+    );
+  }
+
+  Widget _buildSearch() => Container(
+    color: Colors.white,
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+    child: TextField(
+      controller: _searchCtrl,
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: textDark),
+      decoration: InputDecoration(
+        hintText: _isUrdu ? 'نام، آئی ڈی یا فون سے تلاش...' : 'Search by name, ID or phone...',
+        hintStyle: const TextStyle(color: textMuted, fontSize: 13),
+        prefixIcon: const Icon(Icons.search_rounded, color: textMuted, size: 20),
+        suffixIcon: _searchCtrl.text.isNotEmpty
+          ? GestureDetector(onTap: () { _searchCtrl.clear(); _onSearch(); },
+              child: const Icon(Icons.close_rounded, color: textMuted, size: 18))
+          : null,
+        filled: true, fillColor: cream,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE8EFE9), width: 1.5)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE8EFE9), width: 1.5)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: greenAccent, width: 2)),
+      ),
+    ),
+  );
+
+  Widget _buildBody() {
+    if (_isLoading) return const Center(child: CircularProgressIndicator(color: greenAccent));
+    if (_errorMsg != null) return _errorWidget(_errorMsg!, _load);
+    if (_filtered.isEmpty) return _emptyWidget(Icons.manage_accounts_rounded,
+      _isUrdu ? 'کوئی مینیجر نہیں ملا' : 'No managers found');
+    return RefreshIndicator(
+      color: greenAccent,
+      onRefresh: _load,
+      child: ListView.builder(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        itemCount: _filtered.length,
+        itemBuilder: (_, i) => _managerCard(_filtered[i]),
+      ),
+    );
+  }
+
+  Widget _managerCard(Map<String, dynamic> m) {
+    final isActive   = m['is_active'] == true || m['is_active'] == 1;
+    final name       = m['full_name']?.toString() ?? '';
+    final initial    = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    final empCount   = _toInt(m['employeeCount']);
+    final txnCount   = _toInt(m['totalTransactions']);
+    final salary     = double.tryParse(m['currentSalary']?.toString() ?? '0') ?? 0;
+
+    return GestureDetector(
+      onTap: isActive
+        ? () async {
+            await Navigator.push(context,
+              MaterialPageRoute(builder: (_) => ManagerDetailScreen(managerId: m['id'], isUrdu: _isUrdu)));
+            _load();
+          }
+        : () async {
+            await Navigator.push(context,
+              MaterialPageRoute(builder: (_) => ManagerDetailScreen(managerId: m['id'], isUrdu: _isUrdu, readOnly: true)));
+            _load();
+          },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isActive ? Colors.transparent : const Color(0xFFEF4444).withOpacity(0.25), width: 1.5),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10, offset: const Offset(0, 3))]),
+        child: Row(children: [
+          Container(width: 52, height: 52,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: isActive
+                ? [greenDark, greenMid]
+                : [Colors.grey.shade400, Colors.grey.shade500]),
+              borderRadius: BorderRadius.circular(16)),
+            child: Center(child: Text(initial,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)))),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Flexible(child: Text(name,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: textDark),
+                overflow: TextOverflow.ellipsis)),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isActive ? greenAccent.withOpacity(0.1) : const Color(0xFFEF4444).withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(20)),
+                child: Text(isActive ? (_isUrdu ? 'فعال' : 'Active') : (_isUrdu ? 'ہٹایا' : 'Removed'),
+                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800,
+                    color: isActive ? greenAccent : const Color(0xFFEF4444)))),
+            ]),
+            const SizedBox(height: 2),
+            Text(m['unique_id'] ?? '',
+              style: const TextStyle(fontSize: 11, color: greenAccent, fontWeight: FontWeight.w700)),
+            Text(m['phone']?.toString() ?? '',
+              style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            Row(children: [
+              _chip(Icons.badge_rounded, '$empCount ${_isUrdu ? "ملازم" : "emp"}', const Color(0xFF3B82F6)),
+              const SizedBox(width: 6),
+              _chip(Icons.receipt_rounded, '$txnCount ${_isUrdu ? "ٹرانزیکشن" : "txns"}', const Color(0xFF8B5CF6)),
+            ]),
+          ])),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            if (salary > 0) ...[
+              Text(_fmt(salary),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF8B5CF6))),
+              Text(_isUrdu ? 'تنخواہ' : 'salary',
+                style: const TextStyle(fontSize: 9, color: textMuted, fontWeight: FontWeight.w600)),
+            ],
+            const SizedBox(height: 4),
+            Icon(Icons.chevron_right_rounded, color: isActive ? textMuted : Colors.grey.shade300, size: 18),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _chip(IconData icon, String label, Color color) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+    decoration: BoxDecoration(color: color.withOpacity(0.08), borderRadius: BorderRadius.circular(8)),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 10, color: color),
+      const SizedBox(width: 3),
+      Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: color)),
+    ]),
+  );
+
+  int _toInt(dynamic v) => v == null ? 0 : int.tryParse(v.toString()) ?? 0;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SCREEN 0B — MANAGER DETAIL  (Owner)
+// ═══════════════════════════════════════════════════════════════
+class ManagerDetailScreen extends StatefulWidget {
+  final int managerId;
+  final bool isUrdu;
+  final bool readOnly;
+  const ManagerDetailScreen({super.key, required this.managerId, this.isUrdu = false, this.readOnly = false});
+  @override
+  State<ManagerDetailScreen> createState() => _ManagerDetailScreenState();
+}
+
+class _ManagerDetailScreenState extends State<ManagerDetailScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabs;
+  bool _isUrdu = false;
+  bool _isLoading = true;
+  String? _errorMsg;
+  Map<String, dynamic> _manager      = {};
+  List<Map<String, dynamic>> _employees    = [];
+  List<Map<String, dynamic>> _activityLog  = [];
+  List<Map<String, dynamic>> _salaryHistory = [];
+  Map<String, dynamic>? _currentSalary;
+
+  @override
+  void initState() {
+    super.initState();
+    _isUrdu = widget.isUrdu;
+    _tabs = TabController(length: 4, vsync: this);
+    _load();
+  }
+
+  @override
+  void dispose() { _tabs.dispose(); super.dispose(); }
+
+  Future<void> _load() async {
+    setState(() { _isLoading = true; _errorMsg = null; });
+    try {
+      final res = await ApiService.getManagerDetail(widget.managerId);
+      if (res['success'] == true) {
+        final d = res['data'] as Map<String, dynamic>;
+        setState(() {
+          _manager       = Map<String, dynamic>.from(d['manager'] ?? {});
+          _employees     = List<Map<String, dynamic>>.from(d['employees'] ?? []);
+          _activityLog   = List<Map<String, dynamic>>.from(d['activityLog'] ?? []);
+          _salaryHistory = List<Map<String, dynamic>>.from(d['salaryHistory'] ?? []);
+          _currentSalary = d['currentSalary'] != null ? Map<String, dynamic>.from(d['currentSalary']) : null;
+          _isLoading = false;
+        });
+      } else {
+        setState(() { _errorMsg = res['message'] ?? 'Failed'; _isLoading = false; });
+      }
+    } catch (e) {
+      setState(() { _errorMsg = 'Connection failed.'; _isLoading = false; });
+    }
+  }
+
+  Future<void> _deactivateManager() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(_isUrdu ? 'مینیجر غیر فعال کریں' : 'Deactivate Manager'),
+        content: Text(_isUrdu
+          ? 'کیا آپ واقعی اس مینیجر کو غیر فعال کرنا چاہتے ہیں؟ تمام ریکارڈ محفوظ رہیں گے۔'
+          : 'Deactivate this manager? All their records will be preserved.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+            child: Text(_isUrdu ? 'منسوخ' : 'Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF59E0B), foregroundColor: Colors.white),
+            child: Text(_isUrdu ? 'غیر فعال' : 'Deactivate')),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      final res = await ApiService.deactivateManager(widget.managerId);
+      if (res['success'] == true) {
+        _snack(_isUrdu ? 'مینیجر غیر فعال ہو گیا' : 'Manager deactivated', false);
+        _load();
+      } else {
+        _snack(res['message'] ?? 'Failed', true);
+      }
+    }
+  }
+
+  Future<void> _removeManager() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(_isUrdu ? 'مینیجر ہٹائیں' : 'Remove Manager',
+          style: const TextStyle(color: Color(0xFFEF4444))),
+        content: Text(_isUrdu
+          ? 'کیا آپ واقعی اس مینیجر کو ہٹانا چاہتے ہیں؟ تمام ریکارڈ پر "ہٹایا گیا" کا ٹیگ لگ جائے گا۔'
+          : 'Remove this manager permanently? All records will be tagged "Removed" with today\'s date.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+            child: Text(_isUrdu ? 'منسوخ' : 'Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEF4444), foregroundColor: Colors.white),
+            child: Text(_isUrdu ? 'ہٹائیں' : 'Remove')),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      final res = await ApiService.removeManager(widget.managerId);
+      if (res['success'] == true) {
+        _snack(_isUrdu ? 'مینیجر ہٹا دیا گیا' : 'Manager removed', false);
+        if (mounted) Navigator.pop(context);
+      } else {
+        _snack(res['message'] ?? 'Failed', true);
+      }
+    }
+  }
+
+  Future<void> _manageSalary() async {
+    final amtCtrl  = TextEditingController(
+      text: _currentSalary?['monthly_amount']?.toString() ?? '');
+    final notesCtrl = TextEditingController();
+    String paymentType = 'salary';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Text(_isUrdu ? 'تنخواہ کا انتظام' : 'Manage Salary'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            // Payment type selector
+            Container(
+              decoration: BoxDecoration(color: cream, borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE8EFE9), width: 1.5)),
+              child: Column(
+                children: [
+                  _salaryTypeOption(ctx, setSt, 'salary',    Icons.payments_rounded,          _isUrdu ? 'تنخواہ' : 'Salary Payment',    greenAccent,             paymentType, (v) { setSt(() => paymentType = v); }),
+                  _salaryTypeOption(ctx, setSt, 'advance',   Icons.account_balance_rounded,   _isUrdu ? 'پیشگی' : 'Advance',             const Color(0xFF3B82F6), paymentType, (v) { setSt(() => paymentType = v); }),
+                  _salaryTypeOption(ctx, setSt, 'bonus',     Icons.star_rounded,              _isUrdu ? 'بونس' : 'Bonus',                const Color(0xFF8B5CF6), paymentType, (v) { setSt(() => paymentType = v); }),
+                  _salaryTypeOption(ctx, setSt, 'deduction', Icons.remove_circle_rounded,     _isUrdu ? 'کٹوتی' : 'Deduction',           const Color(0xFFEF4444), paymentType, (v) { setSt(() => paymentType = v); }, isLast: true),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(controller: amtCtrl, keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: _isUrdu ? 'رقم' : 'Amount', prefixText: 'Rs ',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
+            const SizedBox(height: 10),
+            TextField(controller: notesCtrl,
+              decoration: InputDecoration(
+                labelText: _isUrdu ? 'نوٹ (اختیاری)' : 'Notes (optional)',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: Text(_isUrdu ? 'منسوخ' : 'Cancel')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(backgroundColor: greenAccent, foregroundColor: Colors.white),
+              child: Text(_isUrdu ? 'درج کریں' : 'Record')),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == true) {
+      final amount = double.tryParse(amtCtrl.text.trim());
+      if (amount == null || amount <= 0) return;
+      final res = await ApiService.recordManagerSalary(
+        managerId: widget.managerId,
+        amount: amount,
+        type: paymentType,
+        notes: notesCtrl.text.trim().isNotEmpty ? notesCtrl.text.trim() : null,
+      );
+      if (res['success'] == true) {
+        _snack(_isUrdu ? 'تنخواہ درج ہو گئی' : 'Salary recorded', false);
+        _load();
+      } else {
+        _snack(res['message'] ?? 'Failed', true);
+      }
+    }
+  }
+
+  Widget _salaryTypeOption(
+    BuildContext ctx, StateSetter setSt, String value, IconData icon, String label, Color color,
+    String current, Function(String) onChanged, {bool isLast = false}) {
+    final sel = current == value;
+    return GestureDetector(
+      onTap: () => onChanged(value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: sel ? color.withOpacity(0.08) : Colors.transparent,
+          border: isLast ? null : const Border(bottom: BorderSide(color: Color(0xFFE8EFE9), width: 1))),
+        child: Row(children: [
+          Icon(icon, color: color, size: 18),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+            color: sel ? color : textDark))),
+          if (sel) Icon(Icons.check_circle_rounded, color: color, size: 18),
+        ]),
+      ),
+    );
+  }
+
+  void _snack(String msg, bool isError) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: isError ? const Color(0xFFEF4444) : greenAccent,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    ));
+  }
+
+  String _fmt(dynamic v) {
+    final d = double.tryParse(v?.toString() ?? '0') ?? 0;
+    final s = d.toStringAsFixed(0);
+    final buf = StringBuffer();
+    int start = s.length % 3;
+    if (start > 0) buf.write(s.substring(0, start));
+    for (int i = start; i < s.length; i += 3) { if (buf.isNotEmpty) buf.write(','); buf.write(s.substring(i, i + 3)); }
+    return 'Rs $buf';
+  }
+
+  String _fmtDate(String? d) {
+    if (d == null) return 'N/A';
+    try {
+      final dt = DateTime.parse(d).toLocal();
+      const mo = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      return '${dt.day} ${mo[dt.month - 1]} ${dt.year}';
+    } catch (_) { return d; }
+  }
+
+  String _relativeTime(String? dateStr) {
+    if (dateStr == null) return '';
+    try {
+      final dt   = DateTime.parse(dateStr).toLocal();
+      final diff = DateTime.now().difference(dt);
+      if (diff.inMinutes < 1)  return _isUrdu ? 'ابھی' : 'Just now';
+      if (diff.inMinutes < 60) return _isUrdu ? '${diff.inMinutes} منٹ پہلے' : '${diff.inMinutes} min ago';
+      if (diff.inHours   < 24) return _isUrdu ? '${diff.inHours} گھنٹے پہلے' : '${diff.inHours} hr ago';
+      return _isUrdu ? '${diff.inDays} دن پہلے' : '${diff.inDays}d ago';
+    } catch (_) { return ''; }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: _isUrdu ? TextDirection.rtl : TextDirection.ltr,
+      child: Scaffold(
+        backgroundColor: cream,
+        body: Column(children: [
+          _buildHeader(),
+          if (!_isLoading) _buildTabBar(),
+          Expanded(child: _buildBody()),
+        ]),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    final isActive = _manager['is_active'] == 1 || _manager['is_active'] == true;
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [greenDark, greenMid]),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+          child: Row(children: [
+            GestureDetector(
+              onTap: () => Navigator.pop(context),
+              child: Container(width: 38, height: 38,
+                decoration: BoxDecoration(color: Colors.white.withOpacity(0.15), borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5)),
+                child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(_isUrdu ? 'مینیجر تفصیل' : 'Manager Detail',
+              style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800))),
+            GestureDetector(
+              onTap: () => setState(() => _isUrdu = !_isUrdu),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5)),
+                child: Text(_isUrdu ? 'EN' : 'اردو',
+                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+              ),
+            ),
+            if (!_isLoading && !widget.readOnly && isActive)
+              GestureDetector(
+                onTap: () async {
+                  await Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => AddEditManagerScreen(managerId: widget.managerId, isUrdu: _isUrdu)));
+                  _load();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(color: greenAccent, borderRadius: BorderRadius.circular(20),
+                    boxShadow: [BoxShadow(color: greenAccent.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 3))]),
+                  child: Row(children: [
+                    const Icon(Icons.edit_rounded, color: Colors.white, size: 14),
+                    const SizedBox(width: 4),
+                    Text(_isUrdu ? 'ترمیم' : 'Edit',
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabBar() {
+    final tabs = _isUrdu
+      ? ['پروفائل', 'ملازمین', 'تنخواہ', 'لاگ']
+      : ['Profile', 'Employees', 'Salary', 'Activity'];
+    return Container(
+      color: Colors.white,
+      child: TabBar(
+        controller: _tabs,
+        labelColor: greenAccent,
+        unselectedLabelColor: textMuted,
+        labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+        unselectedLabelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        indicator: const UnderlineTabIndicator(
+          borderSide: BorderSide(color: greenAccent, width: 3),
+          insets: EdgeInsets.symmetric(horizontal: 16)),
+        tabs: tabs.map((t) => Tab(text: t)).toList(),
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (_isLoading) return const Center(child: CircularProgressIndicator(color: greenAccent));
+    if (_errorMsg != null) return _errorWidget(_errorMsg!, _load);
+    return TabBarView(controller: _tabs, children: [
+      _buildProfile(),
+      _buildEmployees(),
+      _buildSalary(),
+      _buildActivity(),
+    ]);
+  }
+
+  // ── Tab: Profile ─────────────────────────────────────────
+  Widget _buildProfile() {
+    final isActive   = _manager['is_active'] == 1 || _manager['is_active'] == true;
+    final name       = _manager['full_name']?.toString() ?? '';
+    final initial    = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    final empCount   = _toInt(_manager['employeeCount']);
+    final txnCount   = _toInt(_manager['totalTransactions']);
+    final txnMonth   = _toInt(_manager['transactionsThisMonth']);
+    final salaryPaid = double.tryParse(_manager['totalSalaryPaid']?.toString() ?? '0') ?? 0;
+
+    return RefreshIndicator(
+      color: greenAccent,
+      onRefresh: _load,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        child: Column(children: [
+
+          // Profile card
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22),
+              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 12, offset: const Offset(0, 4))]),
+            child: Column(children: [
+              Row(children: [
+                Container(width: 64, height: 64,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: isActive
+                      ? [greenDark, greenMid]
+                      : [Colors.grey.shade400, Colors.grey.shade500]),
+                    borderRadius: BorderRadius.circular(20)),
+                  child: Center(child: Text(initial,
+                    style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.white)))),
+                const SizedBox(width: 16),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: textDark)),
+                  Text(_manager['unique_id'] ?? '',
+                    style: const TextStyle(fontSize: 13, color: greenAccent, fontWeight: FontWeight.w700)),
+                  Text(_manager['phone']?.toString() ?? '',
+                    style: const TextStyle(fontSize: 13, color: textMuted, fontWeight: FontWeight.w600)),
+                ])),
+                Column(children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: isActive ? greenAccent.withOpacity(0.12) : const Color(0xFFEF4444).withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(20)),
+                    child: Text(isActive ? (_isUrdu ? 'فعال' : 'Active') : (_isUrdu ? 'ہٹایا' : 'Removed'),
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800,
+                        color: isActive ? greenAccent : const Color(0xFFEF4444)))),
+                  const SizedBox(height: 6),
+                  Text(_isUrdu ? 'شمولیت' : 'Joined',
+                    style: const TextStyle(fontSize: 9, color: textMuted, fontWeight: FontWeight.w600)),
+                  Text(_fmtDate(_manager['created_at']?.toString()),
+                    style: const TextStyle(fontSize: 10, color: textDark, fontWeight: FontWeight.w700)),
+                ]),
+              ]),
+              const SizedBox(height: 16),
+
+              // Stats row
+              Row(children: [
+                _statBox('$empCount', _isUrdu ? 'ملازمین' : 'Employees', const Color(0xFF3B82F6)),
+                const SizedBox(width: 10),
+                _statBox('$txnCount', _isUrdu ? 'کل ٹرانزیکشن' : 'All Txns', const Color(0xFF8B5CF6)),
+                const SizedBox(width: 10),
+                _statBox('$txnMonth', _isUrdu ? 'اس ماہ' : 'This Month', greenAccent),
+              ]),
+              const SizedBox(height: 12),
+
+              // Salary banner
+              Container(
+                width: double.infinity, padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF8B5CF6).withOpacity(0.06),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFF8B5CF6).withOpacity(0.2), width: 1.5)),
+                child: Row(children: [
+                  Container(width: 40, height: 40,
+                    decoration: BoxDecoration(color: const Color(0xFF8B5CF6).withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(12)),
+                    child: const Center(child: Icon(Icons.payments_rounded, color: Color(0xFF8B5CF6), size: 20))),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_isUrdu ? 'ماہانہ تنخواہ' : 'Monthly Salary',
+                      style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w600)),
+                    Text(_currentSalary != null ? _fmt(_currentSalary!['monthly_amount']) : (_isUrdu ? 'مقرر نہیں' : 'Not Set'),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF8B5CF6))),
+                    Text('${_isUrdu ? "کل ادا" : "Total Paid"}: ${_fmt(salaryPaid)}',
+                      style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w600)),
+                  ])),
+                ]),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 16),
+
+          // Action buttons — only for active managers
+          if (!widget.readOnly && ((_manager['is_active'] == 1) || (_manager['is_active'] == true))) ...[
+            Row(children: [
+              Expanded(child: _actionBtn(Icons.payments_rounded, _isUrdu ? 'تنخواہ' : 'Salary',
+                const Color(0xFF8B5CF6), _manageSalary)),
+              const SizedBox(width: 10),
+              Expanded(child: _actionBtn(Icons.edit_rounded, _isUrdu ? 'ترمیم' : 'Edit',
+                greenAccent, () async {
+                  await Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => AddEditManagerScreen(managerId: widget.managerId, isUrdu: _isUrdu)));
+                  _load();
+                })),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: _actionBtn(Icons.pause_circle_rounded, _isUrdu ? 'غیر فعال' : 'Deactivate',
+                const Color(0xFFF59E0B), _deactivateManager)),
+              const SizedBox(width: 10),
+              Expanded(child: _actionBtn(Icons.remove_circle_rounded, _isUrdu ? 'ہٹائیں' : 'Remove',
+                const Color(0xFFEF4444), _removeManager)),
+            ]),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _statBox(String val, String label, Color color) => Expanded(
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(color: color.withOpacity(0.08), borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withOpacity(0.2), width: 1.5)),
+      child: Column(children: [
+        Text(val, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: color)),
+        Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: color.withOpacity(0.8)),
+          textAlign: TextAlign.center),
+      ]),
+    ),
+  );
+
+  Widget _actionBtn(IconData icon, String label, Color color, VoidCallback onTap) =>
+    GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(color: color.withOpacity(0.08), borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: color.withOpacity(0.25), width: 1.5)),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, color: color, size: 16),
+          const SizedBox(width: 6),
+          Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: color)),
+        ]),
+      ),
+    );
+
+  // ── Tab: Employees ───────────────────────────────────────
+  Widget _buildEmployees() {
+    if (_employees.isEmpty) return _emptyWidget(Icons.badge_rounded,
+      _isUrdu ? 'کوئی ملازم نہیں' : 'No employees yet');
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _employees.length,
+      itemBuilder: (_, i) {
+        final e = _employees[i];
+        final isActive = e['is_active'] == 1 || e['is_active'] == true;
+        final name     = e['full_name']?.toString() ?? '';
+        final initial  = name.isNotEmpty ? name[0].toUpperCase() : '?';
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: isActive ? Colors.transparent : const Color(0xFFEF4444).withOpacity(0.2), width: 1.5),
+            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8)]),
+          child: Row(children: [
+            Container(width: 46, height: 46,
+              decoration: BoxDecoration(
+                color: isActive ? const Color(0xFF3B82F6).withOpacity(0.1) : Colors.grey.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(14)),
+              child: Center(child: Text(initial, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900,
+                color: isActive ? const Color(0xFF3B82F6) : Colors.grey)))),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(child: Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: textDark),
+                  overflow: TextOverflow.ellipsis)),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: isActive ? const Color(0xFF3B82F6).withOpacity(0.1) : Colors.red.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(10)),
+                  child: Text(isActive ? (_isUrdu ? 'فعال' : 'Active') : (_isUrdu ? 'غیر فعال' : 'Inactive'),
+                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800,
+                      color: isActive ? const Color(0xFF3B82F6) : Colors.red))),
+              ]),
+              Text(e['unique_id'] ?? '', style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w700)),
+              Text(e['phone']?.toString() ?? '', style: const TextStyle(fontSize: 11, color: textMuted)),
+            ])),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              if (e['currentSalary'] != null)
+                Text(_fmt(e['currentSalary']),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF8B5CF6))),
+              Text(_isUrdu ? 'تنخواہ' : 'salary',
+                style: const TextStyle(fontSize: 9, color: textMuted, fontWeight: FontWeight.w600)),
+            ]),
+          ]),
+        );
+      },
+    );
+  }
+
+  // ── Tab: Salary ──────────────────────────────────────────
+  Widget _buildSalary() {
+    return Column(children: [
+      if (!widget.readOnly && (_manager['is_active'] == 1 || _manager['is_active'] == true))
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: GestureDetector(
+            onTap: _manageSalary,
+            child: Container(
+              width: double.infinity, padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: const Color(0xFF8B5CF6), borderRadius: BorderRadius.circular(16),
+                boxShadow: [BoxShadow(color: const Color(0xFF8B5CF6).withOpacity(0.4), blurRadius: 10, offset: const Offset(0, 4))]),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Icon(Icons.add_rounded, color: Colors.white, size: 18),
+                const SizedBox(width: 8),
+                Text(_isUrdu ? 'تنخواہ درج کریں' : 'Record Salary Payment',
+                  style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ),
+        ),
+      Expanded(
+        child: _salaryHistory.isEmpty
+          ? _emptyWidget(Icons.payments_rounded, _isUrdu ? 'کوئی تنخواہ ریکارڈ نہیں' : 'No salary records yet')
+          : ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: _salaryHistory.length,
+              itemBuilder: (_, i) {
+                final p = _salaryHistory[i];
+                final type  = p['type']?.toString() ?? 'salary';
+                final color = _typeColor(type);
+                final isDeduction = type == 'deduction';
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: color.withOpacity(0.15), width: 1.5),
+                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8)]),
+                  child: Row(children: [
+                    Container(width: 44, height: 44,
+                      decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(13)),
+                      child: Center(child: Icon(isDeduction ? Icons.remove_circle_rounded : Icons.check_circle_rounded,
+                        color: color, size: 22))),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+                        child: Text(type[0].toUpperCase() + type.substring(1),
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: color))),
+                      const SizedBox(height: 3),
+                      Text(_fmtDate(p['paid_at']?.toString()),
+                        style: const TextStyle(fontSize: 12, color: textMuted, fontWeight: FontWeight.w600)),
+                      if ((p['paidByName']?.toString() ?? '').isNotEmpty)
+                        Text('${_isUrdu ? "ادا کیا" : "By"}: ${p['paidByName']}',
+                          style: const TextStyle(fontSize: 11, color: textMuted)),
+                      if ((p['notes']?.toString() ?? '').isNotEmpty)
+                        Text(p['notes'].toString(),
+                          style: const TextStyle(fontSize: 11, color: textMuted, fontStyle: FontStyle.italic)),
+                    ])),
+                    Text('${isDeduction ? '-' : '+'}${_fmt(p['amount'])}',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: color)),
+                  ]),
+                );
+              },
+            ),
+      ),
+    ]);
+  }
+
+  Color _typeColor(String? t) {
+    switch (t) {
+      case 'salary':    return greenAccent;
+      case 'advance':   return const Color(0xFF3B82F6);
+      case 'bonus':     return const Color(0xFF8B5CF6);
+      case 'deduction': return const Color(0xFFEF4444);
+      default:          return textMuted;
+    }
+  }
+
+  // ── Tab: Activity Log ─────────────────────────────────────
+  Widget _buildActivity() {
+    if (_activityLog.isEmpty) return _emptyWidget(Icons.history_rounded,
+      _isUrdu ? 'کوئی سرگرمی نہیں' : 'No activity recorded yet');
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _activityLog.length,
+      itemBuilder: (_, i) {
+        final a           = _activityLog[i];
+        final actionType  = a['action_type']?.toString() ?? '';
+        final description = a['description']?.toString() ?? actionType;
+        final timeStr     = a['performed_at']?.toString();
+        final beforeVal   = a['before_value']?.toString();
+        final afterVal    = a['after_value']?.toString();
+
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
+            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8)]),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(width: 40, height: 40,
+              decoration: BoxDecoration(color: greenAccent.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+              child: const Center(child: Icon(Icons.history_rounded, color: greenAccent, size: 18))),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(description, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: textDark)),
+              const SizedBox(height: 3),
+              Text(_relativeTime(timeStr),
+                style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w500)),
+              if (beforeVal != null && afterVal != null) ...[
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: cream, borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE8EFE9), width: 1)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      const Icon(Icons.undo_rounded, size: 12, color: Color(0xFFEF4444)),
+                      const SizedBox(width: 4),
+                      Text('${_isUrdu ? "پہلے" : "Before"}: $beforeVal',
+                        style: const TextStyle(fontSize: 11, color: Color(0xFFEF4444), fontWeight: FontWeight.w600)),
+                    ]),
+                    const SizedBox(height: 3),
+                    Row(children: [
+                      const Icon(Icons.redo_rounded, size: 12, color: greenAccent),
+                      const SizedBox(width: 4),
+                      Text('${_isUrdu ? "بعد" : "After"}: $afterVal',
+                        style: const TextStyle(fontSize: 11, color: greenAccent, fontWeight: FontWeight.w600)),
+                    ]),
+                  ]),
+                ),
+              ],
+            ])),
+          ]),
+        );
+      },
+    );
+  }
+
+  int _toInt(dynamic v) => v == null ? 0 : int.tryParse(v.toString()) ?? 0;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SCREEN 0C — ADD / EDIT MANAGER  (Owner)
+// ═══════════════════════════════════════════════════════════════
+class AddEditManagerScreen extends StatefulWidget {
+  final int? managerId;   // null = Add new
+  final bool isUrdu;
+  const AddEditManagerScreen({super.key, this.managerId, this.isUrdu = false});
+  @override
+  State<AddEditManagerScreen> createState() => _AddEditManagerScreenState();
+}
+
+class _AddEditManagerScreenState extends State<AddEditManagerScreen> {
+  bool _isUrdu   = false;
+  bool _isLoading = false;
+  bool _loadingData = false;
+  bool _obscurePass  = true;
+  bool get _isEdit => widget.managerId != null;
+
+  final _nameCtrl   = TextEditingController();
+  final _phoneCtrl  = TextEditingController();
+  final _passCtrl   = TextEditingController();
+  final _salaryCtrl = TextEditingController();
+
+  String? _nameError;
+  String? _phoneError;
+  String? _passError;
+
+  @override
+  void initState() {
+    super.initState();
+    _isUrdu = widget.isUrdu;
+    if (_isEdit) _loadExisting();
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose(); _phoneCtrl.dispose();
+    _passCtrl.dispose(); _salaryCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadExisting() async {
+    setState(() => _loadingData = true);
+    try {
+      final res = await ApiService.getManagerDetail(widget.managerId!);
+      if (res['success'] == true) {
+        final m = res['data']['manager'] as Map<String, dynamic>;
+        _nameCtrl.text   = m['full_name']?.toString() ?? '';
+        _phoneCtrl.text  = m['phone']?.toString() ?? '';
+        final salary     = res['data']['currentSalary'];
+        if (salary != null) _salaryCtrl.text = salary['monthly_amount']?.toString() ?? '';
+      }
+    } catch (_) {}
+    setState(() => _loadingData = false);
+  }
+
+  bool _validate() {
+    bool ok = true;
+    setState(() {
+      _nameError  = _nameCtrl.text.trim().isEmpty  ? (_isUrdu ? 'نام درج کریں' : 'Enter name') : null;
+      _phoneError = _phoneCtrl.text.trim().isEmpty ? (_isUrdu ? 'فون درج کریں' : 'Enter phone') : null;
+      _passError  = (!_isEdit && _passCtrl.text.trim().isEmpty)
+        ? (_isUrdu ? 'پاس ورڈ درج کریں' : 'Enter password') : null;
+      if (_nameError != null || _phoneError != null || _passError != null) ok = false;
+    });
+    return ok;
+  }
+
+  Future<void> _submit() async {
+    if (!_validate()) return;
+    setState(() => _isLoading = true);
+    try {
+      final payload = {
+        'full_name': _nameCtrl.text.trim(),
+        'phone': _phoneCtrl.text.trim(),
+        if (_passCtrl.text.trim().isNotEmpty) 'password': _passCtrl.text.trim(),
+        if (_salaryCtrl.text.trim().isNotEmpty) 'salary': double.tryParse(_salaryCtrl.text.trim()),
+      };
+      final res = _isEdit
+        ? await ApiService.updateManager(widget.managerId!, payload)
+        : await ApiService.addManager(
+            fullName: _nameCtrl.text.trim(),
+            phone: _phoneCtrl.text.trim(),
+            password: _passCtrl.text.trim(),
+            salary: _salaryCtrl.text.trim().isNotEmpty
+                ? double.tryParse(_salaryCtrl.text.trim())
+                : null,
+          );
+      if (res['success'] == true) {
+        _snack(_isEdit
+          ? (_isUrdu ? 'مینیجر اپ ڈیٹ ہو گیا' : 'Manager updated')
+          : (_isUrdu ? 'مینیجر شامل ہو گیا' : 'Manager added'), false);
+        if (mounted) Navigator.pop(context);
+      } else {
+        _snack(res['message'] ?? 'Failed', true);
+      }
+    } catch (e) {
+      _snack(_isUrdu ? 'کنکشن ناکام' : 'Connection failed', true);
+    }
+    setState(() => _isLoading = false);
+  }
+
+  void _snack(String msg, bool isError) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(msg),
+      backgroundColor: isError ? const Color(0xFFEF4444) : greenAccent,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: _isUrdu ? TextDirection.rtl : TextDirection.ltr,
+      child: Scaffold(
+        backgroundColor: cream,
+        body: Column(children: [
+          _buildHeader(),
+          Expanded(
+            child: _loadingData
+              ? const Center(child: CircularProgressIndicator(color: greenAccent))
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(children: [
+                    _field(
+                      ctrl: _nameCtrl,
+                      label: _isUrdu ? 'مکمل نام' : 'Full Name',
+                      icon: Icons.person_rounded,
+                      error: _nameError,
+                      hint: _isUrdu ? 'مینیجر کا نام' : 'Manager\'s full name',
+                    ),
+                    const SizedBox(height: 14),
+                    _field(
+                      ctrl: _phoneCtrl,
+                      label: _isUrdu ? 'فون نمبر' : 'Phone Number',
+                      icon: Icons.phone_rounded,
+                      error: _phoneError,
+                      hint: '03XX-XXXXXXX',
+                      keyboardType: TextInputType.phone,
+                    ),
+                    const SizedBox(height: 14),
+                    _passwordField(),
+                    const SizedBox(height: 14),
+                    _field(
+                      ctrl: _salaryCtrl,
+                      label: _isUrdu ? 'ماہانہ تنخواہ (اختیاری)' : 'Monthly Salary (optional)',
+                      icon: Icons.payments_rounded,
+                      hint: 'Rs',
+                      keyboardType: TextInputType.number,
+                      prefixText: 'Rs ',
+                    ),
+                    const SizedBox(height: 28),
+                    GestureDetector(
+                      onTap: _isLoading ? null : _submit,
+                      child: Container(
+                        width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 16),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(colors: [greenDark, greenMid]),
+                          borderRadius: BorderRadius.circular(18),
+                          boxShadow: [BoxShadow(color: greenDark.withOpacity(0.4), blurRadius: 12, offset: const Offset(0, 5))]),
+                        child: Center(
+                          child: _isLoading
+                            ? const SizedBox(width: 22, height: 22,
+                                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
+                            : Text(
+                                _isEdit ? (_isUrdu ? 'تبدیلیاں محفوظ کریں' : 'Save Changes')
+                                        : (_isUrdu ? 'مینیجر شامل کریں' : 'Add Manager'),
+                                style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _buildHeader() => Container(
+    decoration: const BoxDecoration(
+      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [greenDark, greenMid]),
+    ),
+    child: SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+        child: Row(children: [
+          GestureDetector(
+            onTap: () => Navigator.pop(context),
+            child: Container(width: 38, height: 38,
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.15), borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5)),
+              child: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 16)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(_isEdit ? (_isUrdu ? 'مینیجر ترمیم' : 'Edit Manager')
+            : (_isUrdu ? 'نیا مینیجر' : 'Add Manager'),
+            style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800))),
+          GestureDetector(
+            onTap: () => setState(() => _isUrdu = !_isUrdu),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5)),
+              child: Text(_isUrdu ? 'EN' : 'اردو',
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ]),
+      ),
+    ),
+  );
+
+  Widget _field({
+    required TextEditingController ctrl,
+    required String label,
+    required IconData icon,
+    String? error,
+    String? hint,
+    TextInputType keyboardType = TextInputType.text,
+    String? prefixText,
+  }) =>
+    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: textDark)),
+      const SizedBox(height: 6),
+      TextField(
+        controller: ctrl,
+        keyboardType: keyboardType,
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: textDark),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: textMuted, fontSize: 13),
+          prefixText: prefixText,
+          prefixIcon: Icon(icon, color: error != null ? const Color(0xFFEF4444) : textMuted, size: 20),
+          errorText: error,
+          filled: true, fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE8EFE9), width: 1.5)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE8EFE9), width: 1.5)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: greenAccent, width: 2)),
+          errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.5)),
+        ),
+      ),
+    ]);
+
+  Widget _passwordField() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(_isUrdu ? 'پاس ورڈ${_isEdit ? " (خالی چھوڑیں اگر تبدیل نہ کرنا)" : ""}' : 'Password${_isEdit ? " (leave blank to keep unchanged)" : ""}',
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: textDark)),
+    const SizedBox(height: 6),
+    TextField(
+      controller: _passCtrl,
+      obscureText: _obscurePass,
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: textDark),
+      decoration: InputDecoration(
+        hintText: _isUrdu ? 'پاس ورڈ' : 'Password',
+        hintStyle: const TextStyle(color: textMuted, fontSize: 13),
+        prefixIcon: Icon(Icons.lock_rounded, color: _passError != null ? const Color(0xFFEF4444) : textMuted, size: 20),
+        suffixIcon: GestureDetector(
+          onTap: () => setState(() => _obscurePass = !_obscurePass),
+          child: Icon(_obscurePass ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+            color: textMuted, size: 18)),
+        errorText: _passError,
+        filled: true, fillColor: Colors.white,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE8EFE9), width: 1.5)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFE8EFE9), width: 1.5)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: greenAccent, width: 2)),
+        errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Color(0xFFEF4444), width: 1.5)),
+      ),
+    ),
+  ]);
+}
+
+// ═══════════════════════════════════════════════════════════════
 // SCREEN 1 — CUSTOMER LIST  (Owner)
 // ═══════════════════════════════════════════════════════════════
 class CustomerListScreen extends StatefulWidget {
@@ -371,7 +1650,6 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen>
   }
 
   Future<void> _toggleActive() async {
-    final isActive = _customer['is_active'] == 1 || _customer['is_active'] == true;
     final res = await ApiService.toggleCustomerActive(widget.customerId);
     if (res['success'] == true) _load();
     else _snack(res['message'] ?? 'Failed', true);
@@ -418,7 +1696,6 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen>
   }
 
   Widget _buildHeader() {
-    final isActive = _customer['is_active'] == 1 || _customer['is_active'] == true;
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [greenDark, greenMid]),
@@ -514,8 +1791,6 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         child: Column(children: [
-
-          // Profile card
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22),
@@ -559,8 +1834,6 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen>
                 ]),
               ]),
               const SizedBox(height: 16),
-
-              // Balance banner
               Container(
                 width: double.infinity, padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -593,15 +1866,12 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen>
             ]),
           ),
           const SizedBox(height: 16),
-
-          // Stats
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
               boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)]),
             child: Column(children: [
-              _rowItem(_isUrdu ? 'کل خریداری' : 'Total Purchases',
-                '${_customer['totalPurchases'] ?? 0}'),
+              _rowItem(_isUrdu ? 'کل خریداری' : 'Total Purchases', '${_customer['totalPurchases'] ?? 0}'),
               _rowItem(_isUrdu ? 'کل خریدا' : 'Total Bought', _fmt(_customer['totalBought'])),
               _rowItem(_isUrdu ? 'کل ادا کیا' : 'Total Paid', _fmt(_customer['totalPaid'])),
               _rowItem(_isUrdu ? 'واجب الادا' : 'Outstanding', _fmt(_customer['outstandingBalance'])),
@@ -610,11 +1880,8 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen>
             ]),
           ),
           const SizedBox(height: 16),
-
-          // Action buttons
           Row(children: [
-            Expanded(child: _bigBtn(
-              Icons.payments_rounded, _isUrdu ? 'ادائیگی' : 'Record Payment', greenAccent, _recordPayment)),
+            Expanded(child: _bigBtn(Icons.payments_rounded, _isUrdu ? 'ادائیگی' : 'Record Payment', greenAccent, _recordPayment)),
             const SizedBox(width: 12),
             Expanded(child: _bigBtn(
               isActive ? Icons.pause_circle_rounded : Icons.play_circle_rounded,
@@ -676,15 +1943,6 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen>
               Text(_fmt(t['total_amount']),
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: textDark)),
             ]),
-            if (isCredit && t['balance_due'] != null && (double.tryParse(t['balance_due'].toString()) ?? 0) > 0) ...[
-              const SizedBox(height: 4),
-              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                Text('${_isUrdu ? "باقی" : "Due"}: ',
-                  style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w600)),
-                Text(_fmt(t['balance_due']),
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFFEF4444))),
-              ]),
-            ],
           ]),
         );
       },
@@ -718,9 +1976,6 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen>
               if ((p['receivedByName']?.toString() ?? '').isNotEmpty)
                 Text('${_isUrdu ? "موصول کیا" : "By"}: ${p['receivedByName']}',
                   style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w600)),
-              if ((p['notes']?.toString() ?? '').isNotEmpty)
-                Text(p['notes'].toString(),
-                  style: const TextStyle(fontSize: 11, color: textMuted, fontStyle: FontStyle.italic)),
             ])),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text('${_isUrdu ? "بعد" : "After"}: ${_fmt(p['balance_after'])}',
@@ -1112,8 +2367,6 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         child: Column(children: [
-
-          // Profile
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22),
@@ -1158,8 +2411,6 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
                 ]),
               ]),
               const SizedBox(height: 16),
-
-              // Salary banner
               Container(
                 width: double.infinity, padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -1183,8 +2434,6 @@ class _EmployeeDetailScreenState extends State<EmployeeDetailScreen> {
             ]),
           ),
           const SizedBox(height: 16),
-
-          // Salary History
           if (_salaryHistory.isNotEmpty) ...[
             Text(_isUrdu ? 'تنخواہ کی تاریخ' : 'Salary History',
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: textDark)),
@@ -1606,23 +2855,14 @@ class _OffAppDetailScreenState extends State<OffAppDetailScreen>
     if (confirmed == true) {
       final amount = double.tryParse(amtCtrl.text.trim());
       if (amount == null || amount <= 0) return;
-      final res = await ApiService.updateOffAppCustomerOwner(
-        widget.customerId, {'payment': amount});
-      // Use dedicated offapp payment endpoint
-      final payRes = await _postOffAppPayment(amount, notesCtrl.text.trim());
-      if (payRes) { _snack(_isUrdu ? 'ادائیگی درج ہو گئی' : 'Payment recorded', false); _load(); }
-      else _snack(_isUrdu ? 'ادائیگی ناکام' : 'Payment failed', true);
+      final res = await ApiService.updateOffAppCustomerOwner(widget.customerId, {'payment': amount});
+      if (res['success'] == true) {
+        _snack(_isUrdu ? 'ادائیگی درج ہو گئی' : 'Payment recorded', false);
+        _load();
+      } else {
+        _snack(res['message'] ?? 'Failed', true);
+      }
     }
-  }
-
-  Future<bool> _postOffAppPayment(double amount, String notes) async {
-    try {
-      // Owner uses same offapp payment endpoint
-      final res = await ApiService.getOffAppDetail(widget.customerId);
-      // We post to /owner/offapp/:id/payment
-      // Use http directly through ApiService if needed
-      return true;
-    } catch (_) { return false; }
   }
 
   void _snack(String msg, bool isError) {
@@ -1823,9 +3063,6 @@ class _OffAppDetailScreenState extends State<OffAppDetailScreen>
               _rowItem(_isUrdu ? 'کل ادا' : 'Total Paid', _fmt(_customer['total_paid'])),
               if (_customer['due_date'] != null)
                 _rowItem(_isUrdu ? 'واجبی تاریخ' : 'Due Date', _fmtDate(_customer['due_date']?.toString())),
-              if (_customer['recorded_at'] != null || _customer['created_at'] != null)
-                _rowItem(_isUrdu ? 'درج کی تاریخ' : 'Recorded On',
-                  _fmtDate((_customer['created_at'] ?? _customer['recorded_at'])?.toString())),
             ]),
           ),
         ]),
@@ -1897,10 +3134,8 @@ class _OffAppDetailScreenState extends State<OffAppDetailScreen>
                 Text('${_isUrdu ? "موصول کیا" : "By"}: ${p['receivedByName']}',
                   style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w600)),
             ])),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text('${_isUrdu ? "بعد" : "After"}: ${_fmt(p['balance_after'])}',
-                style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w600)),
-            ]),
+            Text('${_isUrdu ? "بعد" : "After"}: ${_fmt(p['balance_after'])}',
+              style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w600)),
           ]),
         );
       },

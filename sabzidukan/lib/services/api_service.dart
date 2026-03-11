@@ -178,6 +178,22 @@ class ApiService {
   static Future<Map<String, dynamic>> toggleManagerActive(int id) =>
       _patch('/owner/managers/$id/toggle-active');
 
+      static Future<Map<String, dynamic>> deactivateManager(int id) =>
+      _patch('/owner/managers/$id/toggle-active');
+
+  static Future<Map<String, dynamic>> recordManagerSalary({
+    required int managerId,
+    required double amount,
+    String type = 'salary',
+    String? notes,
+  }) =>
+      _post('/owner/salary/pay', {
+        'userId': managerId,
+        'amount': amount,
+        'type': type,
+        if (notes != null) 'notes': notes,
+      });
+
   // ══════════════════════════════════════════════════════════
   // OWNER — EMPLOYEES  (Screens 11, 12)
   // ══════════════════════════════════════════════════════════
