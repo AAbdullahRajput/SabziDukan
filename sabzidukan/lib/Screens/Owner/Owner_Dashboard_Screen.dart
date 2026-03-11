@@ -5,11 +5,12 @@
 // ============================================================
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
-import '../../services/auth_storage.dart';
 import '../../services/api_service.dart';
+import '../../services/auth_storage.dart';
+import 'People_Manage_Screen.dart';
 import 'settings_screens.dart';
+import 'reports_screens.dart';
+import 'vendor_screens.dart';
 
 // ── Colour constants ─────────────────────────────────────────
 const Color greenDark   = Color(0xFF1A5C38);
@@ -30,17 +31,9 @@ class _PlaceholderScreen extends StatelessWidget {
       );
 }
 
-class ManagerListScreen  extends StatelessWidget { const ManagerListScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Managers'); }
-class EmployeeListScreen extends StatelessWidget { const EmployeeListScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Employees'); }
-class CustomerListScreen extends StatelessWidget { const CustomerListScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Customers'); }
 class AllSalesScreen     extends StatelessWidget { const AllSalesScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'All Sales'); }
 class ActivityLogScreen  extends StatelessWidget { const ActivityLogScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Activity Log'); }
 class DailyReportScreen  extends StatelessWidget { const DailyReportScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Daily Report'); }
-class VendorListScreen   extends StatelessWidget {
-  final bool embedded;
-  const VendorListScreen({super.key, this.embedded = false});
-  @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Vendors');
-}
 
 // ============================================================
 // OWNER DASHBOARD SCREEN  (Screen 07)
@@ -402,7 +395,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             borderColor: const Color(0xFF3B82F6),
             title: _isUrdu ? 'آج کی وصولی' : 'Payments Received Today',
             subtitle: _fmt(_paymentsReceived),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerListScreen())),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerListScreen())),
           ),
           const SizedBox(height: 10),
 
@@ -417,7 +410,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               subtitle: _isUrdu
                   ? '$_overdueCustomers گاہک'
                   : '$_overdueCustomers customers overdue',
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerListScreen())),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerListScreen())),
               actionLabel: _isUrdu ? 'دیکھیں' : 'View',
               isAlert: true,
             ),
@@ -697,25 +690,25 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
           _isUrdu ? 'مینیجر' : 'Managers',
           _isUrdu ? 'تمام مینیجر دیکھیں، شامل کریں' : 'View, add & manage all managers',
           Icons.manage_accounts_rounded, greenAccent,
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ManagerListScreen())),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => ManagerListScreen())),
         ),
         _navCard(
           _isUrdu ? 'گاہک' : 'Customers',
           _isUrdu ? 'تمام رجسٹرڈ گاہک' : 'All registered credit customers',
           Icons.people_rounded, const Color(0xFFF59E0B),
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerListScreen())),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => CustomerListScreen())),
         ),
         _navCard(
           _isUrdu ? 'ملازمین' : 'Employees',
           _isUrdu ? 'تمام مینیجرز کے ملازمین' : 'Employees across all managers',
           Icons.badge_rounded, const Color(0xFF3B82F6),
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmployeeListScreen())),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => EmployeeListScreen())),
         ),
         _navCard(
           _isUrdu ? 'بغیر ایپ ادھار' : 'Off-App Credit',
           _isUrdu ? 'غیر رجسٹرڈ ادھار گاہک' : 'Unregistered credit customers',
           Icons.person_off_rounded, const Color(0xFFEF4444),
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OffAppCreditListScreen())),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => OffAppCreditListScreen())),
         ),
       ]),
     );
