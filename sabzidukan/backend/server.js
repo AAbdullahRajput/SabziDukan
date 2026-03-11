@@ -3675,6 +3675,6 @@ app.use((req, res) => {
 // ============================================================
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log(`🚀 SabziDukan Server running on port ${PORT}`);
+  console.log(`🚀 SabziDukan Server is running on port ${PORT}`);
   console.log(`🔧 Debug mode: ${DEBUG ? 'ON' : 'OFF'} (set DEBUG=true in .env to enable)`);
 });
