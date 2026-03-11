@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'login_screen.dart';
+import 'Owner/Owner_Dashboard_Screen.dart' hide ApiService;
+import '../services/auth_storage.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -38,7 +40,6 @@ class _SplashScreenState extends State<SplashScreen>
   void initState() {
     super.initState();
 
-    // Hide status bar for full immersive splash
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
 
     // Logo animation
@@ -104,45 +105,69 @@ class _SplashScreenState extends State<SplashScreen>
       CurvedAnimation(parent: _progressController, curve: Curves.easeInOut),
     );
 
-    // Start animations in sequence
     _startAnimations();
   }
 
   void _startAnimations() async {
-    // Logo bounces in
     await Future.delayed(const Duration(milliseconds: 300));
     _logoController.forward();
 
-    // App name slides up
     await Future.delayed(const Duration(milliseconds: 600));
     _textController.forward();
 
-    // Tagline slides up
     await Future.delayed(const Duration(milliseconds: 300));
     _taglineController.forward();
 
-    // Vegetables fade in
     await Future.delayed(const Duration(milliseconds: 200));
     _vegController.forward();
 
-    // Progress bar starts
     await Future.delayed(const Duration(milliseconds: 200));
     _progressController.forward();
 
-    // Navigate to login
+    // ── Check login state while animations play ──
     await Future.delayed(const Duration(milliseconds: 3000));
-    if (mounted) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      Navigator.of(context).pushReplacement(
-        PageRouteBuilder(
-          pageBuilder: (_, __, ___) => const LoginScreen(),
-          transitionsBuilder: (_, animation, __, child) {
-            return FadeTransition(opacity: animation, child: child);
-          },
-          transitionDuration: const Duration(milliseconds: 600),
-        ),
-      );
+    if (!mounted) return;
+
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+
+    final isLoggedIn = await AuthStorage.isLoggedIn();
+    final role       = await AuthStorage.getRole();
+
+    if (!mounted) return;
+
+    Widget destination;
+
+    if (isLoggedIn && role != null) {
+      switch (role) {
+        case 'owner':
+          destination = const OwnerDashboardScreen();
+          break;
+        case 'manager':
+          destination = const OwnerDashboardScreen(); // replace when built
+          break;
+        case 'employee':
+          destination = const OwnerDashboardScreen(); // replace when built
+          break;
+        case 'customer':
+        case 'vendor':
+        case 'customer_vendor':
+          destination = const OwnerDashboardScreen(); // replace when built
+          break;
+        default:
+          destination = const LoginScreen();
+      }
+    } else {
+      destination = const LoginScreen();
     }
+
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder(
+        pageBuilder: (_, __, ___) => destination,
+        transitionsBuilder: (_, animation, __, child) =>
+            FadeTransition(opacity: animation, child: child),
+        transitionDuration: const Duration(milliseconds: 600),
+      ),
+    );
   }
 
   @override
@@ -174,13 +199,11 @@ class _SplashScreenState extends State<SplashScreen>
         ),
         child: Stack(
           children: [
-            // ── Decorative circles ──────────────────────────
+            // ── Decorative circles ──
             Positioned(
-              top: -80,
-              right: -60,
+              top: -80, right: -60,
               child: Container(
-                width: 220,
-                height: 220,
+                width: 220, height: 220,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: Colors.white.withOpacity(0.04),
@@ -188,11 +211,9 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
             Positioned(
-              bottom: -100,
-              left: -70,
+              bottom: -100, left: -70,
               child: Container(
-                width: 280,
-                height: 280,
+                width: 280, height: 280,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: Colors.white.withOpacity(0.04),
@@ -200,11 +221,9 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
             Positioned(
-              top: size.height * 0.15,
-              left: -40,
+              top: size.height * 0.15, left: -40,
               child: Container(
-                width: 140,
-                height: 140,
+                width: 140, height: 140,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: greenAccent.withOpacity(0.08),
@@ -212,11 +231,9 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
             Positioned(
-              bottom: size.height * 0.2,
-              right: -30,
+              bottom: size.height * 0.2, right: -30,
               child: Container(
-                width: 120,
-                height: 120,
+                width: 120, height: 120,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: greenAccent.withOpacity(0.06),
@@ -224,7 +241,7 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
 
-            // ── Floating vegetables ─────────────────────────
+            // ── Floating vegetables ──
             FadeTransition(
               opacity: _vegOpacity,
               child: Stack(
@@ -239,7 +256,7 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
 
-            // ── Main content ────────────────────────────────
+            // ── Main content ──
             Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -252,8 +269,7 @@ class _SplashScreenState extends State<SplashScreen>
                       child: Transform.scale(
                         scale: _logoScale.value,
                         child: Container(
-                          width: 110,
-                          height: 110,
+                          width: 110, height: 110,
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
                               colors: [greenAccent, Color(0xFF2D9E5F)],
@@ -277,7 +293,6 @@ class _SplashScreenState extends State<SplashScreen>
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
-                              // Inner border
                               Container(
                                 margin: const EdgeInsets.all(4),
                                 decoration: BoxDecoration(
@@ -311,14 +326,8 @@ class _SplashScreenState extends State<SplashScreen>
                             letterSpacing: 1,
                           ),
                           children: [
-                            TextSpan(
-                              text: 'Sabzi',
-                              style: TextStyle(color: Colors.white),
-                            ),
-                            TextSpan(
-                              text: 'Dukan',
-                              style: TextStyle(color: greenAccent),
-                            ),
+                            TextSpan(text: 'Sabzi', style: TextStyle(color: Colors.white)),
+                            TextSpan(text: 'Dukan', style: TextStyle(color: greenAccent)),
                           ],
                         ),
                       ),
@@ -376,9 +385,7 @@ class _SplashScreenState extends State<SplashScreen>
                               child: LinearProgressIndicator(
                                 value: _progressValue.value,
                                 backgroundColor: Colors.white.withOpacity(0.15),
-                                valueColor: const AlwaysStoppedAnimation<Color>(
-                                  greenAccent,
-                                ),
+                                valueColor: const AlwaysStoppedAnimation<Color>(greenAccent),
                                 minHeight: 4,
                               ),
                             ),
@@ -401,46 +408,38 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
 
-            // ── Bottom branding ─────────────────────────────
+            // ── Bottom branding ──
             Positioned(
-              bottom: 40,
-              left: 0,
-              right: 0,
+              bottom: 40, left: 0, right: 0,
               child: FadeTransition(
                 opacity: _taglineOpacity,
-                child: Column(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: greenAccent.withOpacity(0.6),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Made for Pakistani Shops',
-                          style: TextStyle(
-                            color: Colors.white.withOpacity(0.35),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 1,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          width: 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: greenAccent.withOpacity(0.6),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ],
+                    Container(
+                      width: 4, height: 4,
+                      decoration: BoxDecoration(
+                        color: greenAccent.withOpacity(0.6),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Made for Pakistani Shops',
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.35),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 4, height: 4,
+                      decoration: BoxDecoration(
+                        color: greenAccent.withOpacity(0.6),
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ],
                 ),

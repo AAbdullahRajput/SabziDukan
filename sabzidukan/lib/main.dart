@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:sabzidukan/Screens/Login_Screen.dart';
 import 'Screens/Splash_Screen.dart';
 
 void main() async {
@@ -20,7 +21,7 @@ class SabziDukanApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2D6A4F)),
         useMaterial3: true,
       ),
-      home: const SplashScreen(),
+      home: const LoginScreen(),
     );
   }
 }

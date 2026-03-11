@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:sabzidukan/Screens/Manager_Screens/Manager_Screens.dart';
 import 'register_screen.dart';
 import '../services/api_service.dart';
+import '../services/auth_storage.dart';
 import 'forgot_password_screen.dart';
-
+import 'Owner/Owner_Dashboard_Screen.dart' hide ApiService, AuthStorage;
 void main() {
   runApp(const SabziDukanApp());
 }
@@ -104,16 +106,45 @@ class _LoginScreenState extends State<LoginScreen>
 
       if (mounted) {
         if (response['success'] == true) {
-          final role = response['data']['role'];
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(_isUrdu ? 'لاگ ان کامیاب!' : 'Login Successful!'),
-              backgroundColor: greenAccent,
-            ),
+          final data = response['data'];
+
+          // ── Save token + user info to local storage ──
+          await AuthStorage.saveLoginData(
+            token:    data['token']    ?? '',
+            role:     data['role']     ?? '',
+            uniqueId: data['uniqueId'] ?? '',
+            fullName: data['fullName'] ?? '',
+            phone:    data['phone']    ?? '',
           );
-          // TODO: Navigate based on role
-          // if (role == 'owner') Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => OwnerDashboard()));
-          // if (role == 'manager') Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => ManagerDashboard()));
+
+          if (!mounted) return;
+
+          final role = data['role'];
+          Widget destination;
+
+          switch (role) {
+            case 'owner':
+              destination = const OwnerDashboardScreen();
+              break;
+            case 'manager':
+              destination = const ManagerDashboardScreen(); // build later
+              break;
+            case 'employee':
+              destination = const OwnerDashboardScreen(); // build later
+              break;
+            case 'customer':
+            case 'vendor':
+            case 'customer_vendor':
+              destination = const OwnerDashboardScreen(); // build later
+              break;
+            default:
+              destination = const LoginScreen();
+          }
+
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => destination),
+          );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -144,10 +175,7 @@ class _LoginScreenState extends State<LoginScreen>
             key: _formKey,
             child: Column(
               children: [
-                // ── Header Section ──
                 _buildHeader(),
-
-                // ── Form Section ──
                 _buildForm(),
               ],
             ),
@@ -175,9 +203,8 @@ class _LoginScreenState extends State<LoginScreen>
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
               child: Align(
-                alignment: _isUrdu
-                    ? Alignment.centerLeft
-                    : Alignment.centerRight,
+                alignment:
+                    _isUrdu ? Alignment.centerLeft : Alignment.centerRight,
                 child: GestureDetector(
                   onTap: () => setState(() => _isUrdu = !_isUrdu),
                   child: AnimatedContainer(
@@ -255,13 +282,11 @@ class _LoginScreenState extends State<LoginScreen>
                 ),
                 children: [
                   TextSpan(
-                    text: 'Sabzi',
-                    style: TextStyle(color: Colors.white),
-                  ),
+                      text: 'Sabzi',
+                      style: TextStyle(color: Colors.white)),
                   TextSpan(
-                    text: 'Dukan',
-                    style: TextStyle(color: greenAccent),
-                  ),
+                      text: 'Dukan',
+                      style: TextStyle(color: greenAccent)),
                 ],
               ),
             ),
@@ -285,7 +310,8 @@ class _LoginScreenState extends State<LoginScreen>
               height: 32,
               decoration: const BoxDecoration(
                 color: cream,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+                borderRadius:
+                    BorderRadius.vertical(top: Radius.circular(32)),
               ),
             ),
           ],
@@ -301,7 +327,6 @@ class _LoginScreenState extends State<LoginScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Welcome Text
           Text(
             lang['welcome']!,
             style: const TextStyle(
@@ -322,7 +347,6 @@ class _LoginScreenState extends State<LoginScreen>
 
           const SizedBox(height: 28),
 
-          // Phone / ID Field
           _buildLabel(lang['phone_label']!),
           const SizedBox(height: 8),
           _buildInputField(
@@ -336,20 +360,19 @@ class _LoginScreenState extends State<LoginScreen>
 
           const SizedBox(height: 18),
 
-          // Password Field
           _buildLabel(lang['password_label']!),
           const SizedBox(height: 8),
           _buildPasswordField(),
 
           const SizedBox(height: 10),
 
-          // Forgot Password
           Align(
-            alignment: _isUrdu ? Alignment.centerLeft : Alignment.centerRight,
+            alignment:
+                _isUrdu ? Alignment.centerLeft : Alignment.centerRight,
             child: GestureDetector(
-              onTap: () {
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()));
-              },
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(
+                      builder: (_) => const ForgotPasswordScreen())),
               child: Text(
                 lang['forgot']!,
                 style: const TextStyle(
@@ -363,7 +386,6 @@ class _LoginScreenState extends State<LoginScreen>
 
           const SizedBox(height: 22),
 
-          // Login Button
           SizedBox(
             width: double.infinity,
             height: 56,
@@ -400,10 +422,11 @@ class _LoginScreenState extends State<LoginScreen>
 
           const SizedBox(height: 28),
 
-          // Divider
           Row(
             children: [
-              const Expanded(child: Divider(color: Color(0xFFE0EBE2), thickness: 1.5)),
+              const Expanded(
+                  child: Divider(
+                      color: Color(0xFFE0EBE2), thickness: 1.5)),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Text(
@@ -415,19 +438,21 @@ class _LoginScreenState extends State<LoginScreen>
                   ),
                 ),
               ),
-              const Expanded(child: Divider(color: Color(0xFFE0EBE2), thickness: 1.5)),
+              const Expanded(
+                  child: Divider(
+                      color: Color(0xFFE0EBE2), thickness: 1.5)),
             ],
           ),
 
           const SizedBox(height: 20),
 
-          // Register Card (Customers & Vendors only)
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0xFFE8EFE9), width: 2),
+              border:
+                  Border.all(color: const Color(0xFFE8EFE9), width: 2),
               boxShadow: [
                 BoxShadow(
                   color: greenDark.withOpacity(0.05),
@@ -466,9 +491,10 @@ class _LoginScreenState extends State<LoginScreen>
                 ),
                 const SizedBox(width: 12),
                 ElevatedButton(
-                  onPressed: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen()));
-                  },
+                  onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const RegisterScreen())),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: greenDark,
                     foregroundColor: Colors.white,
@@ -539,11 +565,13 @@ class _LoginScreenState extends State<LoginScreen>
             const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE8EFE9), width: 2),
+          borderSide:
+              const BorderSide(color: Color(0xFFE8EFE9), width: 2),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE8EFE9), width: 2),
+          borderSide:
+              const BorderSide(color: Color(0xFFE8EFE9), width: 2),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
@@ -551,11 +579,13 @@ class _LoginScreenState extends State<LoginScreen>
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE05C5C), width: 2),
+          borderSide:
+              const BorderSide(color: Color(0xFFE05C5C), width: 2),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE05C5C), width: 2),
+          borderSide:
+              const BorderSide(color: Color(0xFFE05C5C), width: 2),
         ),
       ),
     );
@@ -580,9 +610,11 @@ class _LoginScreenState extends State<LoginScreen>
           fontWeight: FontWeight.w600,
           fontSize: 14,
         ),
-        prefixIcon: const Icon(Icons.lock_rounded, color: textMuted, size: 20),
+        prefixIcon:
+            const Icon(Icons.lock_rounded, color: textMuted, size: 20),
         suffixIcon: GestureDetector(
-          onTap: () => setState(() => _obscurePassword = !_obscurePassword),
+          onTap: () =>
+              setState(() => _obscurePassword = !_obscurePassword),
           child: Icon(
             _obscurePassword
                 ? Icons.visibility_rounded
@@ -597,11 +629,13 @@ class _LoginScreenState extends State<LoginScreen>
             const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE8EFE9), width: 2),
+          borderSide:
+              const BorderSide(color: Color(0xFFE8EFE9), width: 2),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE8EFE9), width: 2),
+          borderSide:
+              const BorderSide(color: Color(0xFFE8EFE9), width: 2),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
@@ -609,11 +643,13 @@ class _LoginScreenState extends State<LoginScreen>
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE05C5C), width: 2),
+          borderSide:
+              const BorderSide(color: Color(0xFFE05C5C), width: 2),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE05C5C), width: 2),
+          borderSide:
+              const BorderSide(color: Color(0xFFE05C5C), width: 2),
         ),
       ),
     );

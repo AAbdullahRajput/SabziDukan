@@ -1,12 +1,50 @@
-﻿import 'owner_constants.dart';
+﻿// ============================================================
+// SABZIDUKAN — OWNER DASHBOARD (Screen 07)
+// Integrates with: ApiService.getOwnerDashboard()
+// Tabs: Dashboard | People | Reports | Vendors | Settings
+// ============================================================
+
 import 'package:flutter/material.dart';
-import 'Manager_List_Screen.dart';
-import 'Customer_List_Screen.dart';
-import 'Vendor_List_Screen.dart';
-import 'Notification_Screen.dart';
-import 'Owner_Profile_Screen.dart';
-import 'All_Sales_Screen.dart';
-import 'Activity_Log_Screen.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import '../../services/auth_storage.dart';
+import '../../services/api_service.dart';
+import 'settings_screens.dart';
+
+// ── Colour constants ─────────────────────────────────────────
+const Color greenDark   = Color(0xFF1A5C38);
+const Color greenMid    = Color(0xFF2E7D52);
+const Color greenAccent = Color(0xFF40C074);
+const Color cream       = Color(0xFFF5F7F5);
+const Color textDark    = Color(0xFF1A2E22);
+const Color textMuted   = Color(0xFF7A9080);
+
+// ── Placeholder screens — replace with real implementations ──
+class _PlaceholderScreen extends StatelessWidget {
+  final String title;
+  const _PlaceholderScreen({required this.title});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: Center(child: Text(title, style: const TextStyle(fontSize: 18))),
+      );
+}
+
+class ManagerListScreen  extends StatelessWidget { const ManagerListScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Managers'); }
+class EmployeeListScreen extends StatelessWidget { const EmployeeListScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Employees'); }
+class CustomerListScreen extends StatelessWidget { const CustomerListScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Customers'); }
+class AllSalesScreen     extends StatelessWidget { const AllSalesScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'All Sales'); }
+class ActivityLogScreen  extends StatelessWidget { const ActivityLogScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Activity Log'); }
+class DailyReportScreen  extends StatelessWidget { const DailyReportScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Daily Report'); }
+class VendorListScreen   extends StatelessWidget {
+  final bool embedded;
+  const VendorListScreen({super.key, this.embedded = false});
+  @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Vendors');
+}
+
+// ============================================================
+// OWNER DASHBOARD SCREEN  (Screen 07)
+// ============================================================
 
 class OwnerDashboardScreen extends StatefulWidget {
   const OwnerDashboardScreen({super.key});
@@ -16,321 +54,795 @@ class OwnerDashboardScreen extends StatefulWidget {
 }
 
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
-  static const Color greenDark = Color(0xFF1A3D2B);
-  static const Color greenMid = Color(0xFF2D6A4F);
-  static const Color greenAccent = Color(0xFF40C074);
-  static const Color cream = Color(0xFFF8F5EE);
-  static const Color textDark = Color(0xFF1A2E1F);
-  static const Color textMuted = Color(0xFF7A9E85);
+  // ── State ────────────────────────────────────────────────
+  bool   _isUrdu       = false;
+  int    _selectedTab  = 0;
+  bool   _isLoading    = true;
+  String? _errorMsg;
 
-  bool _isUrdu = false;
-  int _notificationCount = 5;
-  int _selectedTab = 0;
+  // Dashboard data from API
+  double _todaySales        = 0;
+  double _cashCollected     = 0;
+  double _creditGiven       = 0;
+  double _paymentsReceived  = 0;
+  double _outstandingDues   = 0;
+  double _commissionEarned  = 0;
+  int    _overdueCustomers  = 0;
+  int    _notificationCount = 0;
+  List<Map<String, dynamic>> _recentActivity = [];
 
-  final Map<String, dynamic> data = {
-    'totalSales': 45800,
-    'cashCollected': 32500,
-    'creditGiven': 13300,
-    'outstandingDues': 87650,
-    'commissionEarned': 2290,
-    'overdueCustomers': 8,
-  };
+  // ── Lifecycle ────────────────────────────────────────────
+  @override
+  void initState() {
+    super.initState();
+    _loadDashboard();
+    _loadUnreadCount();
+  }
 
-  final List<Map<String, dynamic>> activities = [
-    {'icon': Icons.shopping_cart_rounded, 'color': Color(0xFF40C074), 'title': 'Sale by Ahmed (Manager)', 'urdu': 'Ø§Ø­Ù…Ø¯ Ù†Û’ ÙØ±ÙˆØ®Øª Ú©ÛŒ', 'amount': '+Rs 3,200', 'time': '2 min ago', 'urduTime': '2 Ù…Ù†Ù¹ Ù¾ÛÙ„Û’'},
-    {'icon': Icons.person_add_rounded, 'color': Color(0xFF3B82F6), 'title': 'New customer: Tariq Store', 'urdu': 'Ù†ÛŒØ§ Ú¯Ø§ÛÚ©: Ø·Ø§Ø±Ù‚ Ø§Ø³Ù¹ÙˆØ±', 'amount': '', 'time': '15 min ago', 'urduTime': '15 Ù…Ù†Ù¹ Ù¾ÛÙ„Û’'},
-    {'icon': Icons.warning_rounded, 'color': Color(0xFFEF4444), 'title': 'Overdue: Karim Store', 'urdu': 'Ú©Ø±ÛŒÙ… Ø§Ø³Ù¹ÙˆØ± ÙˆØ§Ø¬Ø¨ Ø§Ù„Ø§Ø¯Ø§', 'amount': 'Rs 8,500', 'time': '1 hr ago', 'urduTime': '1 Ú¯Ú¾Ù†Ù¹Û Ù¾ÛÙ„Û’'},
-    {'icon': Icons.payments_rounded, 'color': Color(0xFFF59E0B), 'title': 'Credit given to Ali', 'urdu': 'Ø¹Ù„ÛŒ Ú©Ùˆ Ø§Ø¯Ú¾Ø§Ø± Ø¯ÛŒØ§', 'amount': 'Rs 1,800', 'time': '2 hr ago', 'urduTime': '2 Ú¯Ú¾Ù†Ù¹Û’ Ù¾ÛÙ„Û’'},
-    {'icon': Icons.inventory_2_rounded, 'color': Color(0xFF8B5CF6), 'title': 'Stock updated by Bilal', 'urdu': 'Ø¨Ù„Ø§Ù„ Ù†Û’ Ø§Ø³Ù¹Ø§Ú© Ø§Ù¾ ÚˆÛŒÙ¹ Ú©ÛŒØ§', 'amount': '', 'time': '3 hr ago', 'urduTime': '3 Ú¯Ú¾Ù†Ù¹Û’ Ù¾ÛÙ„Û’'},
-    {'icon': Icons.receipt_long_rounded, 'color': Color(0xFF40C074), 'title': 'Sale by Usman (Manager)', 'urdu': 'Ø¹Ø«Ù…Ø§Ù† Ù†Û’ ÙØ±ÙˆØ®Øª Ú©ÛŒ', 'amount': '+Rs 5,600', 'time': '4 hr ago', 'urduTime': '4 Ú¯Ú¾Ù†Ù¹Û’ Ù¾ÛÙ„Û’'},
-  ];
+  Future<void> _loadDashboard() async {
+    setState(() { _isLoading = true; _errorMsg = null; });
+    try {
+      final res = await ApiService.getOwnerDashboard();
+      if (res['success'] == true) {
+        final d = res['data'] as Map<String, dynamic>;
+        setState(() {
+          _todaySales       = _toDouble(d['todaySales']);
+          _cashCollected    = _toDouble(d['cashCollected']);
+          _creditGiven      = _toDouble(d['creditGiven']);
+          _paymentsReceived = _toDouble(d['paymentsReceived']);
+          _outstandingDues  = _toDouble(d['outstandingDues']);
+          _commissionEarned = _toDouble(d['commissionEarned']);
+          _overdueCustomers = _toInt(d['overdueCustomers']);
+          _recentActivity   = List<Map<String, dynamic>>.from(
+              (d['recentActivity'] as List? ?? []));
+          _isLoading = false;
+        });
+      } else {
+        setState(() { _errorMsg = res['message'] ?? 'Failed to load dashboard'; _isLoading = false; });
+      }
+    } catch (e) {
+      setState(() { _errorMsg = 'Connection failed. Check your internet.'; _isLoading = false; });
+    }
+  }
 
-  String _fmt(int amount) => 'Rs ${amount.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')}';
+  Future<void> _loadUnreadCount() async {
+    try {
+      final res = await ApiService.getOwnerNotifications();
+      if (res['success'] == true) {
+        setState(() => _notificationCount = _toInt(res['unreadCount']));
+      }
+    } catch (_) {}
+  }
 
+  // ── Helpers ──────────────────────────────────────────────
+  double _toDouble(dynamic v) => v == null ? 0.0 : double.tryParse(v.toString()) ?? 0.0;
+  int    _toInt(dynamic v)    => v == null ? 0   : int.tryParse(v.toString()) ?? 0;
+
+  String _fmt(double amount) {
+    final s = amount.toStringAsFixed(0);
+    final buf = StringBuffer();
+    int start = s.length % 3;
+    if (start > 0) buf.write(s.substring(0, start));
+    for (int i = start; i < s.length; i += 3) {
+      if (buf.isNotEmpty) buf.write(',');
+      buf.write(s.substring(i, i + 3));
+    }
+    return 'Rs $buf';
+  }
+
+  String _todayLabel() {
+    final now = DateTime.now();
+    final months = _isUrdu
+        ? ['جنوری','فروری','مارچ','اپریل','مئی','جون','جولائی','اگست','ستمبر','اکتوبر','نومبر','دسمبر']
+        : ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return '${now.day} ${months[now.month - 1]} ${now.year}';
+  }
+
+  // ── Action type → display ────────────────────────────────
+  Map<String, dynamic> _actionMeta(String? actionType) {
+    switch (actionType) {
+      case 'sale_recorded':       return {'icon': Icons.shopping_cart_rounded,   'color': greenAccent};
+      case 'payment_received':    return {'icon': Icons.payments_rounded,         'color': const Color(0xFF3B82F6)};
+      case 'credit_given':        return {'icon': Icons.credit_card_rounded,      'color': const Color(0xFFF59E0B)};
+      case 'return_processed':    return {'icon': Icons.assignment_return_rounded,'color': const Color(0xFFEF4444)};
+      case 'customer_added':
+      case 'customer_edited':     return {'icon': Icons.person_rounded,           'color': const Color(0xFF3B82F6)};
+      case 'manager_added':
+      case 'manager_edited':      return {'icon': Icons.manage_accounts_rounded,  'color': const Color(0xFF8B5CF6)};
+      case 'vendor_added':
+      case 'vendor_stock_added':  return {'icon': Icons.inventory_2_rounded,      'color': const Color(0xFF8B5CF6)};
+      case 'vendor_payout_given': return {'icon': Icons.account_balance_rounded,  'color': const Color(0xFFF59E0B)};
+      case 'price_changed':       return {'icon': Icons.price_change_rounded,     'color': const Color(0xFFF59E0B)};
+      case 'off_app_customer_added':
+      case 'off_app_customer_updated': return {'icon': Icons.person_off_rounded,  'color': const Color(0xFFEF4444)};
+      case 'salary_paid':         return {'icon': Icons.payments_rounded,         'color': greenAccent};
+      case 'login':               return {'icon': Icons.login_rounded,            'color': const Color(0xFF3B82F6)};
+      default:                    return {'icon': Icons.history_rounded,           'color': textMuted};
+    }
+  }
+
+  String _relativeTime(String? dateStr) {
+    if (dateStr == null) return '';
+    try {
+      final dt   = DateTime.parse(dateStr).toLocal();
+      final diff = DateTime.now().difference(dt);
+      if (diff.inMinutes < 1)  return _isUrdu ? 'ابھی' : 'Just now';
+      if (diff.inMinutes < 60) return _isUrdu ? '${diff.inMinutes} منٹ پہلے' : '${diff.inMinutes} min ago';
+      if (diff.inHours   < 24) return _isUrdu ? '${diff.inHours} گھنٹے پہلے'  : '${diff.inHours} hr ago';
+      return _isUrdu ? '${diff.inDays} دن پہلے' : '${diff.inDays}d ago';
+    } catch (_) { return ''; }
+  }
+
+  // ── Build ────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: _isUrdu ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
         backgroundColor: cream,
-        body: CustomScrollView(
-          slivers: [
-            _buildAppBar(),
-            SliverToBoxAdapter(child: _buildCards()),
-            SliverToBoxAdapter(child: _buildActivityFeed()),
-            const SliverToBoxAdapter(child: SizedBox(height: 100)),
-          ],
-        ),
+        body: Column(children: [
+          _buildTopBar(),
+          Expanded(child: _getTabBody()),
+        ]),
         bottomNavigationBar: _buildBottomNav(),
       ),
     );
   }
 
-  Widget _buildAppBar() {
-    return SliverAppBar(
-      expandedHeight: 145,
-      floating: false,
-      pinned: true,
-      backgroundColor: greenDark,
-      automaticallyImplyLeading: false,
-      actions: [
-        Stack(children: [
-          IconButton(icon: const Icon(Icons.notifications_rounded, color: Colors.white), onPressed: () {}),
-          if (_notificationCount > 0)
-            Positioned(right: 8, top: 8, child: Container(
-              width: 16, height: 16,
-              decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle),
-              child: Center(child: Text('$_notificationCount', style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800))),
-            )),
-        ]),
-        const SizedBox(width: 4),
-      ],
-      flexibleSpace: FlexibleSpaceBar(
-        background: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [greenDark, greenMid]),
-          ),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(children: [
-                        Container(
-                          width: 40, height: 40,
-                          decoration: BoxDecoration(color: greenAccent.withOpacity(0.2), borderRadius: BorderRadius.circular(12), border: Border.all(color: greenAccent.withOpacity(0.4), width: 1.5)),
-                          child: const Center(child: Text('ðŸ¥¦', style: TextStyle(fontSize: 20))),
-                        ),
-                        const SizedBox(width: 10),
-                        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(_isUrdu ? 'Ø³Ø¨Ø²ÛŒ Ø¯Ú©Ø§Ù†' : 'SabziDukan', style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-                          Text(_isUrdu ? 'Ù…Ø§Ù„Ú© ÚˆÛŒØ´ Ø¨ÙˆØ±Úˆ' : 'Owner Dashboard', style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 11, fontWeight: FontWeight.w600)),
-                        ]),
-                      ]),
-                      GestureDetector(
-                        onTap: () => setState(() => _isUrdu = !_isUrdu),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5)),
-                          child: Text(_isUrdu ? 'EN' : 'Ø§Ø±Ø¯Ùˆ', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+  // ── TOP BAR ──────────────────────────────────────────────
+  Widget _buildTopBar() {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [greenDark, greenMid],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Row(children: [
+            // Logo
+            Container(
+              width: 40, height: 40,
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5),
+              ),
+              child: const Center(child: Text('🥦', style: TextStyle(fontSize: 20))),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('SabziDukan',
+                    style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+                Text(
+                  _isUrdu ? 'مالک' : 'Owner Dashboard',
+                  style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ]),
+            ),
+            // Notification Bell
+            GestureDetector(
+              onTap: () async {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationScreen()));
+                _loadUnreadCount();
+              },
+              child: Stack(children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5),
+                  ),
+                  child: const Icon(Icons.notifications_rounded, color: Colors.white, size: 20),
+                ),
+                if (_notificationCount > 0)
+                  Positioned(
+                    right: 4, top: 4,
+                    child: Container(
+                      width: 16, height: 16,
+                      decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle),
+                      child: Center(
+                        child: Text(
+                          _notificationCount > 99 ? '99+' : '$_notificationCount',
+                          style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w800),
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 16),
-                  Text(_isUrdu ? 'Ø§Ù„Ø³Ù„Ø§Ù… Ø¹Ù„ÛŒÚ©Ù…ØŒ Ù…Ø§Ù„Ú© ØµØ§Ø­Ø¨ ðŸ‘‹' : 'Good Morning, Owner! ðŸ‘‹', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-                  Text(_isUrdu ? 'Ø¢Ø¬ Ú©ÛŒ Ù…Ú©Ù…Ù„ Ø±Ù¾ÙˆØ±Ù¹ ÛŒÛØ§Úº ÛÛ’' : "Here's your complete report for today", style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 12)),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-      title: Text(_isUrdu ? 'ÚˆÛŒØ´ Ø¨ÙˆØ±Úˆ' : 'Dashboard', style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-    );
-  }
-
-  Widget _buildCards() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(_isUrdu ? 'Ø¢Ø¬ Ú©Ø§ Ø®Ù„Ø§ØµÛ' : "Today's Summary", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: textDark)),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(color: greenAccent.withOpacity(0.1), borderRadius: BorderRadius.circular(20), border: Border.all(color: greenAccent.withOpacity(0.3), width: 1.5)),
-                child: const Row(children: [
-                  Icon(Icons.calendar_today_rounded, size: 12, color: greenAccent),
-                  SizedBox(width: 5),
-                  Text('10 Mar 2026', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: greenAccent)),
-                ]),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          // Big sales card
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [greenDark, greenMid]),
-              borderRadius: BorderRadius.circular(22),
-              boxShadow: [BoxShadow(color: greenDark.withOpacity(0.4), blurRadius: 18, offset: const Offset(0, 8))],
-            ),
-            child: Row(children: [
-              Container(
-                width: 54, height: 54,
-                decoration: BoxDecoration(color: greenAccent.withOpacity(0.2), borderRadius: BorderRadius.circular(16)),
-                child: const Center(child: Icon(Icons.trending_up_rounded, color: greenAccent, size: 28)),
-              ),
-              const SizedBox(width: 16),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_isUrdu ? 'Ø¢Ø¬ Ú©ÛŒ Ú©Ù„ ÙØ±ÙˆØ®Øª' : "Today's Total Sales", style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 12, fontWeight: FontWeight.w600)),
-                Text(_fmt(data['totalSales']), style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900)),
-                Text(_isUrdu ? 'Ú©Ù„ 24 Ø¢Ø±ÚˆØ±' : '24 orders completed', style: TextStyle(color: greenAccent.withOpacity(0.8), fontSize: 12, fontWeight: FontWeight.w600)),
-              ])),
-              Column(children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(color: greenAccent.withOpacity(0.2), borderRadius: BorderRadius.circular(12)),
-                  child: const Row(children: [
-                    Icon(Icons.arrow_upward_rounded, color: greenAccent, size: 14),
-                    SizedBox(width: 3),
-                    Text('12%', style: TextStyle(color: greenAccent, fontSize: 12, fontWeight: FontWeight.w800)),
-                  ]),
-                ),
-                const SizedBox(height: 4),
-                Text(_isUrdu ? 'Ú¯Ø²Ø´ØªÛ Ú©Ù„ Ø³Û’' : 'vs yesterday', style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 10)),
               ]),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: _smallCard(Icons.payments_rounded, _isUrdu ? 'Ú©ÛŒØ´ ÙˆØµÙˆÙ„' : 'Cash Collected', _fmt(data['cashCollected']), const Color(0xFF3B82F6), const Color(0xFFEFF6FF))),
-            const SizedBox(width: 12),
-            Expanded(child: _smallCard(Icons.credit_card_rounded, _isUrdu ? 'Ø¢Ø¬ Ú©Ø§ Ø§Ø¯Ú¾Ø§Ø±' : 'Credit Given', _fmt(data['creditGiven']), const Color(0xFFF59E0B), const Color(0xFFFFFBEB))),
-          ]),
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(child: _smallCard(Icons.account_balance_wallet_rounded, _isUrdu ? 'Ú©Ù„ ÙˆØ§Ø¬Ø¨Ø§Øª' : 'Outstanding Dues', _fmt(data['outstandingDues']), const Color(0xFFEF4444), const Color(0xFFFEF2F2))),
-            const SizedBox(width: 12),
-            Expanded(child: _smallCard(Icons.star_rounded, _isUrdu ? 'Ø¢Ø¬ Ú©Ø§ Ú©Ù…ÛŒØ´Ù†' : 'Commission Earned', _fmt(data['commissionEarned']), const Color(0xFF8B5CF6), const Color(0xFFF5F3FF))),
-          ]),
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: const Color(0xFFFEF2F2), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFEF4444).withOpacity(0.3), width: 1.5)),
-            child: Row(children: [
-              Container(
-                width: 44, height: 44,
-                decoration: BoxDecoration(color: const Color(0xFFEF4444).withOpacity(0.15), borderRadius: BorderRadius.circular(14)),
-                child: const Center(child: Icon(Icons.warning_amber_rounded, color: Color(0xFFEF4444), size: 24)),
-              ),
-              const SizedBox(width: 14),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_isUrdu ? 'Ù…ÛŒØ¹Ø§Ø¯ Ú¯Ø²Ø±Û’ Ú¯Ø§ÛÚ©' : 'Overdue Customers', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFFEF4444))),
-                Text(
-                  _isUrdu ? '${data['overdueCustomers']} Ú¯Ø§ÛÚ©ÙˆÚº Ú©ÛŒ Ø§Ø¯Ø§Ø¦ÛŒÚ¯ÛŒ Ø¨Ø§Ù‚ÛŒ' : '${data['overdueCustomers']} customers have pending payments',
-                  style: TextStyle(fontSize: 11.5, color: const Color(0xFFEF4444).withOpacity(0.7), fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(width: 8),
+            // Language Toggle
+            GestureDetector(
+              onTap: () => setState(() => _isUrdu = !_isUrdu),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5),
                 ),
-              ])),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                decoration: BoxDecoration(color: const Color(0xFFEF4444), borderRadius: BorderRadius.circular(20)),
-                child: Text(_isUrdu ? 'Ø¯ÛŒÚ©Ú¾ÛŒÚº' : 'View', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                child: Text(
+                  _isUrdu ? 'EN' : 'اردو',
+                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                ),
               ),
-            ]),
-          ),
-        ],
+            ),
+          ]),
+        ),
       ),
     );
   }
 
-  Widget _smallCard(IconData icon, String label, String value, Color color, Color bg) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(18), border: Border.all(color: color.withOpacity(0.2), width: 1.5)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(
-          width: 38, height: 38,
-          decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
-          child: Center(child: Icon(icon, color: color, size: 20)),
+  // ── TAB ROUTING ──────────────────────────────────────────
+  Widget _getTabBody() {
+    switch (_selectedTab) {
+      case 0: return _buildDashboardTab();
+      case 1: return _buildPeopleTab();
+      case 2: return _buildReportsTab();
+      case 3: return const VendorListScreen(embedded: true);
+      case 4: return const OwnerProfileScreen(embedded: true);
+      default: return _buildDashboardTab();
+    }
+  }
+
+  // ── TAB 0 — DASHBOARD ────────────────────────────────────
+  Widget _buildDashboardTab() {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator(color: greenAccent));
+    }
+    if (_errorMsg != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.wifi_off_rounded, size: 48, color: textMuted),
+            const SizedBox(height: 12),
+            Text(_errorMsg!, textAlign: TextAlign.center,
+                style: const TextStyle(color: textMuted, fontSize: 14, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: _loadDashboard,
+              icon: const Icon(Icons.refresh_rounded),
+              label: Text(_isUrdu ? 'دوبارہ کوشش' : 'Retry'),
+              style: ElevatedButton.styleFrom(backgroundColor: greenAccent, foregroundColor: Colors.white),
+            ),
+          ]),
         ),
-        const SizedBox(height: 10),
-        Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color.withOpacity(0.8))),
-        const SizedBox(height: 3),
-        Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: color)),
+      );
+    }
+
+    return RefreshIndicator(
+      color: greenAccent,
+      onRefresh: _loadDashboard,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // ── Greeting Row ──
+          Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  _isUrdu ? 'السلام علیکم 👋' : 'Good Day, Owner! 👋',
+                  style: const TextStyle(color: textDark, fontSize: 14, fontWeight: FontWeight.w800),
+                ),
+                Text(
+                  _isUrdu ? 'آج کی رپورٹ' : "Today's overview",
+                  style: const TextStyle(color: textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ]),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: greenAccent.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: greenAccent.withOpacity(0.3), width: 1.5),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.calendar_today_rounded, size: 11, color: greenAccent),
+                const SizedBox(width: 4),
+                Text(_todayLabel(),
+                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: greenAccent)),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 14),
+
+          // ── Hero Sales Card ──
+          _heroCard(),
+          const SizedBox(height: 12),
+
+          // ── Stats Grid ──
+          Row(children: [
+            Expanded(child: _statCard(
+              Icons.payments_rounded,
+              _isUrdu ? 'کیش' : 'Cash',
+              _fmt(_cashCollected),
+              const Color(0xFF3B82F6), const Color(0xFFEFF6FF),
+            )),
+            const SizedBox(width: 10),
+            Expanded(child: _statCard(
+              Icons.credit_card_rounded,
+              _isUrdu ? 'ادھار' : 'Credit',
+              _fmt(_creditGiven),
+              const Color(0xFFF59E0B), const Color(0xFFFFFBEB),
+            )),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: _statCard(
+              Icons.account_balance_wallet_rounded,
+              _isUrdu ? 'واجبات' : 'Dues',
+              _fmt(_outstandingDues),
+              const Color(0xFFEF4444), const Color(0xFFFEF2F2),
+            )),
+            const SizedBox(width: 10),
+            Expanded(child: _statCard(
+              Icons.star_rounded,
+              _isUrdu ? 'کمیشن' : 'Commission',
+              _fmt(_commissionEarned),
+              const Color(0xFF8B5CF6), const Color(0xFFF5F3FF),
+            )),
+          ]),
+          const SizedBox(height: 10),
+
+          // ── Payments Received Banner ──
+          _infoTile(
+            icon: Icons.moving_rounded,
+            iconColor: const Color(0xFF3B82F6),
+            bgColor: const Color(0xFFEFF6FF),
+            borderColor: const Color(0xFF3B82F6),
+            title: _isUrdu ? 'آج کی وصولی' : 'Payments Received Today',
+            subtitle: _fmt(_paymentsReceived),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerListScreen())),
+          ),
+          const SizedBox(height: 10),
+
+          // ── Overdue Alert Banner ──
+          if (_overdueCustomers > 0)
+            _infoTile(
+              icon: Icons.warning_amber_rounded,
+              iconColor: const Color(0xFFEF4444),
+              bgColor: const Color(0xFFFEF2F2),
+              borderColor: const Color(0xFFEF4444),
+              title: _isUrdu ? 'میعاد گزرے گاہک' : 'Overdue Customers',
+              subtitle: _isUrdu
+                  ? '$_overdueCustomers گاہک'
+                  : '$_overdueCustomers customers overdue',
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerListScreen())),
+              actionLabel: _isUrdu ? 'دیکھیں' : 'View',
+              isAlert: true,
+            ),
+          if (_overdueCustomers > 0) const SizedBox(height: 18),
+          if (_overdueCustomers == 0) const SizedBox(height: 8),
+
+          // ── Quick Actions ──
+          Text(
+            _isUrdu ? 'فوری اقدامات' : 'Quick Actions',
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: textDark),
+          ),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: _quickAction(Icons.receipt_long_rounded, _isUrdu ? 'تمام فروخت' : 'All Sales',    greenAccent,             () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllSalesScreen())))),
+            const SizedBox(width: 10),
+            Expanded(child: _quickAction(Icons.bar_chart_rounded,    _isUrdu ? 'روزانہ رپورٹ' : 'Daily Report', const Color(0xFF3B82F6), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DailyReportScreen())))),
+            const SizedBox(width: 10),
+            Expanded(child: _quickAction(Icons.history_rounded,      _isUrdu ? 'لاگ' : 'Activity',             const Color(0xFF8B5CF6), () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityLogScreen())))),
+          ]),
+          const SizedBox(height: 18),
+
+          // ── Recent Activity ──
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Text(
+              _isUrdu ? 'حالیہ سرگرمیاں' : 'Recent Activity',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: textDark),
+            ),
+            GestureDetector(
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityLogScreen())),
+              child: Text(
+                _isUrdu ? 'سب دیکھیں' : 'See All',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: greenAccent),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          _recentActivity.isEmpty
+              ? _emptyActivity()
+              : _activityList(),
+        ]),
+      ),
+    );
+  }
+
+  // ── Hero Sales Card ──────────────────────────────────────
+  Widget _heroCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [greenDark, greenMid],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [BoxShadow(color: greenDark.withOpacity(0.4), blurRadius: 18, offset: const Offset(0, 8))],
+      ),
+      child: Row(children: [
+        Container(
+          width: 48, height: 48,
+          decoration: BoxDecoration(color: greenAccent.withOpacity(0.2), borderRadius: BorderRadius.circular(14)),
+          child: const Center(child: Icon(Icons.trending_up_rounded, color: greenAccent, size: 24)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              _isUrdu ? 'آج کی کل فروخت' : "Today's Total Sales",
+              style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 11, fontWeight: FontWeight.w600),
+            ),
+            Text(
+              _fmt(_todaySales),
+              style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900),
+            ),
+          ]),
+        ),
+        GestureDetector(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllSalesScreen())),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(color: greenAccent.withOpacity(0.25), borderRadius: BorderRadius.circular(12)),
+            child: Text(
+              _isUrdu ? 'دیکھیں' : 'View',
+              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
       ]),
     );
   }
 
-  Widget _buildActivityFeed() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(_isUrdu ? 'Ø­Ø§Ù„ÛŒÛ Ø³Ø±Ú¯Ø±Ù…ÛŒØ§Úº' : 'Recent Activity', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: textDark)),
-              Text(_isUrdu ? 'Ø³Ø¨ Ø¯ÛŒÚ©Ú¾ÛŒÚº' : 'See All', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: greenAccent)),
-            ],
-          ),
-          const SizedBox(height: 14),
+  // ── Stat Card ────────────────────────────────────────────
+  Widget _statCard(IconData icon, String label, String value, Color color, Color bg) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withOpacity(0.2), width: 1.5),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 34, height: 34,
+          decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: BorderRadius.circular(10)),
+          child: Center(child: Icon(icon, color: color, size: 17)),
+        ),
+        const SizedBox(height: 8),
+        Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color.withOpacity(0.8))),
+        const SizedBox(height: 2),
+        Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
+      ]),
+    );
+  }
+
+  // ── Info / Alert Tile ─────────────────────────────────────
+  Widget _infoTile({
+    required IconData icon,
+    required Color iconColor,
+    required Color bgColor,
+    required Color borderColor,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    String? actionLabel,
+    bool isAlert = false,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: borderColor.withOpacity(0.3), width: 1.5),
+        ),
+        child: Row(children: [
           Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 12, offset: const Offset(0, 4))],
-            ),
-            child: Column(
-              children: activities.asMap().entries.map((entry) {
-                final i = entry.key;
-                final a = entry.value;
-                return Column(children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    child: Row(children: [
-                      Container(
-                        width: 40, height: 40,
-                        decoration: BoxDecoration(color: (a['color'] as Color).withOpacity(0.12), borderRadius: BorderRadius.circular(12)),
-                        child: Center(child: Icon(a['icon'] as IconData, color: a['color'] as Color, size: 20)),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(_isUrdu ? a['urdu'] as String : a['title'] as String, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: textDark)),
-                        Text(_isUrdu ? a['urduTime'] as String : a['time'] as String, style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w600)),
-                      ])),
-                      if ((a['amount'] as String).isNotEmpty)
-                        Text(a['amount'] as String, style: TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w800,
-                          color: (a['amount'] as String).startsWith('+') ? greenAccent : const Color(0xFFEF4444),
-                        )),
-                    ]),
-                  ),
-                  if (i < activities.length - 1)
-                    Divider(height: 1, color: const Color(0xFFE8EFE9), indent: 68, endIndent: 16),
-                ]);
-              }).toList(),
-            ),
+            width: 40, height: 40,
+            decoration: BoxDecoration(color: iconColor.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
+            child: Center(child: Icon(icon, color: iconColor, size: 20)),
           ),
-        ],
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: iconColor)),
+              Text(subtitle, style: TextStyle(fontSize: 11, color: iconColor.withOpacity(0.7), fontWeight: FontWeight.w600)),
+            ]),
+          ),
+          if (actionLabel != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(color: iconColor, borderRadius: BorderRadius.circular(16)),
+              child: Text(actionLabel, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+            )
+          else
+            Icon(Icons.chevron_right_rounded, color: iconColor.withOpacity(0.5)),
+        ]),
       ),
     );
   }
 
-  Widget _buildBottomNav() {
-    final tabs = _isUrdu ? ['ÚˆÛŒØ´ Ø¨ÙˆØ±Úˆ', 'Ù„ÙˆÚ¯', 'Ø±Ù¾ÙˆØ±Ù¹', 'ÙˆÛŒÙ†ÚˆØ±Ø²', 'Ø³ÛŒÙ¹Ù†Ú¯Ø²'] : ['Dashboard', 'People', 'Reports', 'Vendors', 'Settings'];
-    final icons = [Icons.dashboard_rounded, Icons.people_rounded, Icons.bar_chart_rounded, Icons.local_shipping_rounded, Icons.settings_rounded];
+  // ── Quick Action Button ───────────────────────────────────
+  Widget _quickAction(IconData icon, String label, Color color, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withOpacity(0.25), width: 1.5),
+        ),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, color: color, size: 22),
+          const SizedBox(height: 5),
+          Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color), textAlign: TextAlign.center),
+        ]),
+      ),
+    );
+  }
+
+  // ── Activity Feed ─────────────────────────────────────────
+  Widget _activityList() {
+    final items = _recentActivity.take(10).toList();
     return Container(
-      decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 20, offset: const Offset(0, -4))]),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)],
+      ),
+      child: Column(
+        children: items.asMap().entries.map((entry) {
+          final i = entry.key;
+          final a = entry.value;
+          final actionType  = a['action_type']?.toString();
+          final meta        = _actionMeta(actionType);
+          final performedBy = a['performedByName']?.toString() ?? a['performed_by']?.toString() ?? '';
+          final description = a['description']?.toString() ?? actionType ?? '';
+          final timeStr     = a['performed_at']?.toString();
+
+          return Column(children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: Row(children: [
+                Container(
+                  width: 36, height: 36,
+                  decoration: BoxDecoration(
+                    color: (meta['color'] as Color).withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Center(child: Icon(meta['icon'] as IconData, color: meta['color'] as Color, size: 17)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(
+                      description,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: textDark),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Row(children: [
+                      if (performedBy.isNotEmpty) ...[
+                        Text(performedBy,
+                            style: const TextStyle(fontSize: 10, color: greenAccent, fontWeight: FontWeight.w600)),
+                        const Text(' · ', style: TextStyle(fontSize: 10, color: textMuted)),
+                      ],
+                      Text(_relativeTime(timeStr),
+                          style: const TextStyle(fontSize: 10, color: textMuted, fontWeight: FontWeight.w500)),
+                    ]),
+                  ]),
+                ),
+              ]),
+            ),
+            if (i < items.length - 1)
+              const Divider(height: 1, color: Color(0xFFE8EFE9), indent: 60, endIndent: 14),
+          ]);
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _emptyActivity() {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)],
+      ),
+      child: Center(
+        child: Text(
+          _isUrdu ? 'آج کوئی سرگرمی نہیں' : 'No activity today yet',
+          style: const TextStyle(color: textMuted, fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
+
+  // ── TAB 1 — PEOPLE ───────────────────────────────────────
+  Widget _buildPeopleTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          _isUrdu ? 'لوگوں کا انتظام' : 'People Management',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: textDark),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _isUrdu ? 'مینیجر، گاہک اور ملازمین' : 'Managers, customers & employees',
+          style: const TextStyle(fontSize: 12, color: textMuted, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 16),
+        _navCard(
+          _isUrdu ? 'مینیجر' : 'Managers',
+          _isUrdu ? 'تمام مینیجر دیکھیں، شامل کریں' : 'View, add & manage all managers',
+          Icons.manage_accounts_rounded, greenAccent,
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ManagerListScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'گاہک' : 'Customers',
+          _isUrdu ? 'تمام رجسٹرڈ گاہک' : 'All registered credit customers',
+          Icons.people_rounded, const Color(0xFFF59E0B),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerListScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'ملازمین' : 'Employees',
+          _isUrdu ? 'تمام مینیجرز کے ملازمین' : 'Employees across all managers',
+          Icons.badge_rounded, const Color(0xFF3B82F6),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmployeeListScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'بغیر ایپ ادھار' : 'Off-App Credit',
+          _isUrdu ? 'غیر رجسٹرڈ ادھار گاہک' : 'Unregistered credit customers',
+          Icons.person_off_rounded, const Color(0xFFEF4444),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OffAppCreditListScreen())),
+        ),
+      ]),
+    );
+  }
+
+  // ── TAB 2 — REPORTS ──────────────────────────────────────
+  Widget _buildReportsTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          _isUrdu ? 'رپورٹس اور ریکارڈ' : 'Reports & Records',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: textDark),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _isUrdu ? 'تمام ٹرانزیکشن اور لاگ' : 'Transactions, logs & analytics',
+          style: const TextStyle(fontSize: 12, color: textMuted, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 16),
+        _navCard(
+          _isUrdu ? 'تمام فروخت' : 'All Sales',
+          _isUrdu ? 'مکمل فروخت تاریخ' : 'Filter & browse every transaction',
+          Icons.receipt_long_rounded, const Color(0xFF3B82F6),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllSalesScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'سرگرمی لاگ' : 'Activity Log',
+          _isUrdu ? 'تمام مینیجر سرگرمیاں' : 'Every manager action, before & after',
+          Icons.history_rounded, const Color(0xFF8B5CF6),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityLogScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'روزانہ رپورٹ' : 'Daily Report',
+          _isUrdu ? 'آج کی مکمل رپورٹ' : 'Full end-of-day report with PDF',
+          Icons.bar_chart_rounded, greenAccent,
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DailyReportScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'کمیشن سیٹنگز' : 'Commission Settings',
+          _isUrdu ? 'کمیشن ریٹ اور تاریخ' : 'View & update global commission rate',
+          Icons.percent_rounded, const Color(0xFFF59E0B),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CommissionSettingsScreen())),
+        ),
+      ]),
+    );
+  }
+
+  // ── Nav Card ─────────────────────────────────────────────
+  Widget _navCard(String title, String subtitle, IconData icon, Color color, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)],
+        ),
+        child: Row(children: [
+          Container(
+            width: 46, height: 46,
+            decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(14)),
+            child: Center(child: Icon(icon, color: color, size: 22)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: textDark)),
+              Text(subtitle, style: const TextStyle(fontSize: 12, color: textMuted, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+          Icon(Icons.chevron_right_rounded, color: color.withOpacity(0.5)),
+        ]),
+      ),
+    );
+  }
+
+  // ── BOTTOM NAV ───────────────────────────────────────────
+  Widget _buildBottomNav() {
+    final tabs = _isUrdu
+        ? ['ڈیش بورڈ', 'لوگ', 'رپورٹ', 'وینڈرز', 'سیٹنگز']
+        : ['Dashboard', 'People', 'Reports', 'Vendors', 'Settings'];
+    final icons = [
+      Icons.dashboard_rounded,
+      Icons.people_rounded,
+      Icons.bar_chart_rounded,
+      Icons.local_shipping_rounded,
+      Icons.settings_rounded,
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 20, offset: const Offset(0, -4))],
+      ),
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: List.generate(5, (i) {
               final selected = _selectedTab == i;
               return GestureDetector(
-                onTap: () => setState(() => _selectedTab = i),
+                onTap: () {
+                  setState(() => _selectedTab = i);
+                  if (i == 0) _loadDashboard();
+                },
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
-                  padding: EdgeInsets.symmetric(horizontal: selected ? 16 : 12, vertical: 8),
-                  decoration: BoxDecoration(color: selected ? greenAccent.withOpacity(0.12) : Colors.transparent, borderRadius: BorderRadius.circular(16)),
+                  padding: EdgeInsets.symmetric(horizontal: selected ? 14 : 8, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: selected ? greenAccent.withOpacity(0.12) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(icons[i], color: selected ? greenAccent : textMuted, size: 22),
-                    const SizedBox(height: 3),
-                    Text(tabs[i], style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: selected ? greenAccent : textMuted)),
+                    Icon(icons[i], color: selected ? greenAccent : textMuted, size: 20),
+                    const SizedBox(height: 2),
+                    Text(
+                      tabs[i],
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? greenAccent : textMuted,
+                      ),
+                    ),
                   ]),
                 ),
               );

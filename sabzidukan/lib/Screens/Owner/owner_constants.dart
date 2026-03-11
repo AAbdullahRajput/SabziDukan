@@ -36,7 +36,11 @@ final List<Map<String, dynamic>> mockVendors = [
 ];
 
 // ── FORMAT AMOUNT ─────────────────────────────────────────────
-String fmtRs(int amount) => 'Rs ${amount.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')}';
+// Accepts dynamic so it works with both mock int data and real API responses
+String fmtRs(dynamic amount) {
+  final value = (amount ?? 0) is int ? (amount ?? 0) : int.tryParse(amount.toString()) ?? 0;
+  return 'Rs ${value.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')}';
+}
 
 // ── SHARED HEADER ─────────────────────────────────────────────
 Widget buildHeader({
@@ -60,6 +64,7 @@ Widget buildHeader({
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
         child: Row(children: [
+          // ── Back Button ──
           GestureDetector(
             onTap: () => Navigator.pop(context),
             child: Container(
@@ -71,17 +76,22 @@ Widget buildHeader({
               ),
               child: Icon(
                 isUrdu ? Icons.arrow_forward_ios_rounded : Icons.arrow_back_ios_rounded,
-                color: Colors.white, size: 18,
+                color: Colors.white,
+                size: 18,
               ),
             ),
           ),
           const SizedBox(width: 14),
+
+          // ── Title ──
           Expanded(
             child: Text(
               isUrdu ? titleUr : titleEn,
               style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
             ),
           ),
+
+          // ── Language Toggle ──
           GestureDetector(
             onTap: onLangToggle,
             child: Container(
@@ -97,6 +107,8 @@ Widget buildHeader({
               ),
             ),
           ),
+
+          // ── Optional Action Button ──
           if (action != null) ...[const SizedBox(width: 10), action],
         ]),
       ),
@@ -128,6 +140,42 @@ Widget rowItem(String label, String value) {
     child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
       Text(label, style: const TextStyle(fontSize: 13, color: textMuted, fontWeight: FontWeight.w600)),
       Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: textDark)),
+    ]),
+  );
+}
+
+// ── STATUS BADGE ──────────────────────────────────────────────
+Widget statusBadge(String status, {bool isUrdu = false}) {
+  final isActive = status == 'active';
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: isActive ? greenAccent.withOpacity(0.12) : const Color(0xFFEF4444).withOpacity(0.12),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      isActive
+          ? (isUrdu ? 'فعال' : 'Active')
+          : (isUrdu ? 'ہٹایا گیا' : 'Removed'),
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        color: isActive ? greenAccent : const Color(0xFFEF4444),
+      ),
+    ),
+  );
+}
+
+// ── EMPTY STATE ───────────────────────────────────────────────
+Widget emptyState(String messageEn, String messageUr, {bool isUrdu = false}) {
+  return Center(
+    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(Icons.inbox_rounded, size: 48, color: textMuted.withOpacity(0.4)),
+      const SizedBox(height: 12),
+      Text(
+        isUrdu ? messageUr : messageEn,
+        style: const TextStyle(color: textMuted, fontSize: 14, fontWeight: FontWeight.w600),
+      ),
     ]),
   );
 }
