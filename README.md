@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="assets/logo/sabzidukan_logo.png" width="120" height="120" alt="SabziDukan Logo" />
-
 # 🥦 SabziDukan
 ### Vegetable Shop Management System
 
