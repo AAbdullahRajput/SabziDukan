@@ -3119,6 +3119,34 @@ app.post('/api/manager/off-app-customers/:id/link', verifyToken, isManager, asyn
   }
 });
 
+// Alias: Flutter calls /api/manager/offapp
+app.post('/api/manager/offapp', verifyToken, isManager, async (req, res) => {
+  req.url = '/api/manager/off-app-customers';
+  const { fullName, phone, nickname, areaReference, items, totalAmount, dueDate, notes } = req.body;
+  const managerId = req.user.id;
+  if (!fullName) return res.status(400).json({ success: false, message: 'Name required' });
+
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [result] = await conn.query(`
+      INSERT INTO off_app_customers
+        (full_name, phone, nickname, area_reference, total_credit, balance_due, due_date, notes, recorded_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, [fullName, phone||null, nickname||null, areaReference||null,
+        totalAmount||0, totalAmount||0, dueDate||null, notes||null, managerId]);
+
+    const offAppId = result.insertId;
+    await conn.commit();
+    log('MANAGER POST /offapp alias SUCCESS - offAppId:', offAppId);
+    res.json({ success: true, data: { id: offAppId } });
+  } catch (err) {
+    await conn.rollback();
+    logErr('MANAGER POST /offapp alias', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  } finally { conn.release(); }
+});
+
 // ============================================================
 // [MANAGER] RETURN PROCESSING  —  Screen 38
 // ⚠️  search-return MUST be before /:id routes
