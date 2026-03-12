@@ -1,15 +1,14 @@
 ﻿// ============================================================
 // SABZIDUKAN — OWNER DASHBOARD (Screen 07)
 // owner_dashboard_screen.dart
-// PART 1 OF 2 — paste Part 2 directly below this
 // ============================================================
 
 import 'package:flutter/material.dart';
 import '../../services/api_service.dart';
 import '../../services/auth_storage.dart';
 import 'People_Manage_Screen.dart' hide greenDark, greenMid, greenAccent, cream, textDark, textMuted, OffAppCreditListScreen, OffAppCreditDetailScreen;
-import 'settings_screens.dart';
-import 'reports_screens.dart';
+import 'settings_screens.dart' hide CommissionSettingsScreen;
+import 'reports_screens.dart';   // ← AllSalesScreen, ActivityLogScreen, DailyReportScreen, CommissionSettingsScreen all live here
 import 'vendor_screens.dart';
 
 // ── Colour constants ─────────────────────────────────────────
@@ -19,22 +18,6 @@ const Color greenAccent = Color(0xFF40C074);
 const Color cream       = Color(0xFFF5F7F5);
 const Color textDark    = Color(0xFF1A2E22);
 const Color textMuted   = Color(0xFF7A9080);
-
-// ── Placeholder screens — replace with real implementations ──
-class _PlaceholderScreen extends StatelessWidget {
-  final String title;
-  const _PlaceholderScreen({required this.title});
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: Center(child: Text(title, style: const TextStyle(fontSize: 18))),
-      );
-}
-
-class AllSalesScreen    extends StatelessWidget { const AllSalesScreen({super.key});    @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'All Sales'); }
-class ActivityLogScreen extends StatelessWidget { const ActivityLogScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Activity Log'); }
-class DailyReportScreen extends StatelessWidget { const DailyReportScreen({super.key}); @override Widget build(BuildContext ctx) => const _PlaceholderScreen(title: 'Daily Report'); }
-
 
 // ============================================================
 // OWNER DASHBOARD SCREEN
@@ -47,18 +30,18 @@ class OwnerDashboardScreen extends StatefulWidget {
 }
 
 class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
-  bool    _isUrdu          = false;
-  int     _selectedTab     = 0;
-  bool    _isLoading       = true;
+  bool    _isUrdu           = false;
+  int     _selectedTab      = 0;
+  bool    _isLoading        = true;
   String? _errorMsg;
 
-  double _todaySales       = 0;
-  double _cashCollected    = 0;
-  double _creditGiven      = 0;
-  double _paymentsReceived = 0;
-  double _outstandingDues  = 0;
-  double _commissionEarned = 0;
-  int    _overdueCustomers = 0;
+  double _todaySales        = 0;
+  double _cashCollected     = 0;
+  double _creditGiven       = 0;
+  double _paymentsReceived  = 0;
+  double _outstandingDues   = 0;
+  double _commissionEarned  = 0;
+  int    _overdueCustomers  = 0;
   int    _notificationCount = 0;
   List<Map<String, dynamic>> _recentActivity = [];
 
@@ -151,7 +134,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     try {
       final dt   = DateTime.parse(dateStr).toLocal();
       final diff = DateTime.now().difference(dt);
-      if (diff.inMinutes < 1)  return _isUrdu ? 'ابھی'             : 'Just now';
+      if (diff.inMinutes < 1)  return _isUrdu ? 'ابھی'                    : 'Just now';
       if (diff.inMinutes < 60) return _isUrdu ? '${diff.inMinutes} منٹ پہلے' : '${diff.inMinutes} min ago';
       if (diff.inHours   < 24) return _isUrdu ? '${diff.inHours} گھنٹے پہلے'  : '${diff.inHours} hr ago';
       return _isUrdu ? '${diff.inDays} دن پہلے' : '${diff.inDays}d ago';
@@ -173,54 +156,82 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
+  // ── TOP BAR ──────────────────────────────────────────────
   Widget _buildTopBar() {
     return Container(
       decoration: const BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [greenDark, greenMid]),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [greenDark, greenMid],
+        ),
       ),
       child: SafeArea(
         bottom: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           child: Row(children: [
-            Container(width: 40, height: 40,
-              decoration: BoxDecoration(color: Colors.white.withOpacity(0.15), borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5)),
-              child: const Center(child: Text('🥦', style: TextStyle(fontSize: 20)))),
+            // Logo
+            Container(
+              width: 40, height: 40,
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5),
+              ),
+              child: const Center(child: Text('🥦', style: TextStyle(fontSize: 20))),
+            ),
             const SizedBox(width: 10),
+            // Title
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('SabziDukan', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+              const Text('SabziDukan',
+                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
               Text(_isUrdu ? 'مالک' : 'Owner Dashboard',
                 style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 11, fontWeight: FontWeight.w600)),
             ])),
+            // Notifications
             GestureDetector(
               onTap: () async {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationScreen()));
                 _loadUnreadCount();
               },
               child: Stack(children: [
-                Container(padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5)),
-                  child: const Icon(Icons.notifications_rounded, color: Colors.white, size: 20)),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5),
+                  ),
+                  child: const Icon(Icons.notifications_rounded, color: Colors.white, size: 20),
+                ),
                 if (_notificationCount > 0)
                   Positioned(right: 4, top: 4,
-                    child: Container(width: 16, height: 16,
+                    child: Container(
+                      width: 16, height: 16,
                       decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle),
                       child: Center(child: Text(
                         _notificationCount > 99 ? '99+' : '$_notificationCount',
-                        style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w800))))),
+                        style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w800),
+                      )),
+                    ),
+                  ),
               ]),
             ),
             const SizedBox(width: 8),
+            // Language toggle
             GestureDetector(
               onTap: () => setState(() => _isUrdu = !_isUrdu),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5)),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.5),
+                ),
                 child: Text(_isUrdu ? 'EN' : 'اردو',
-                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))),
+                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+              ),
             ),
           ]),
         ),
@@ -228,6 +239,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
+  // ── TAB ROUTING ──────────────────────────────────────────
   Widget _getTabBody() {
     switch (_selectedTab) {
       case 0: return _buildDashboardTab();
@@ -238,7 +250,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
       default: return _buildDashboardTab();
     }
   }
-  // ── END OF PART 1 — paste Part 2 directly below this line ──
+
   // ── TAB 0 — DASHBOARD ────────────────────────────────────
   Widget _buildDashboardTab() {
     if (_isLoading) return const Center(child: CircularProgressIndicator(color: greenAccent));
@@ -268,7 +280,8 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          // Greeting
+
+          // ── Greeting row ──
           Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(_isUrdu ? 'السلام علیکم 👋' : 'Good Day, Owner! 👋',
@@ -278,28 +291,42 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             ])),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(color: greenAccent.withOpacity(0.1), borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: greenAccent.withOpacity(0.3), width: 1.5)),
+              decoration: BoxDecoration(
+                color: greenAccent.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: greenAccent.withOpacity(0.3), width: 1.5),
+              ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 const Icon(Icons.calendar_today_rounded, size: 11, color: greenAccent),
                 const SizedBox(width: 4),
-                Text(_todayLabel(), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: greenAccent)),
+                Text(_todayLabel(),
+                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: greenAccent)),
               ]),
             ),
           ]),
           const SizedBox(height: 14),
 
-          // Hero Card
+          // ── Hero card — Today's Total Sales ──
           Container(
-            width: double.infinity, padding: const EdgeInsets.all(18),
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [greenDark, greenMid]),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft, end: Alignment.bottomRight,
+                colors: [greenDark, greenMid],
+              ),
               borderRadius: BorderRadius.circular(22),
-              boxShadow: [BoxShadow(color: greenDark.withOpacity(0.4), blurRadius: 18, offset: const Offset(0, 8))]),
+              boxShadow: [BoxShadow(color: greenDark.withOpacity(0.4), blurRadius: 18, offset: const Offset(0, 8))],
+            ),
             child: Row(children: [
-              Container(width: 48, height: 48,
-                decoration: BoxDecoration(color: greenAccent.withOpacity(0.2), borderRadius: BorderRadius.circular(14)),
-                child: const Center(child: Icon(Icons.trending_up_rounded, color: greenAccent, size: 24))),
+              Container(
+                width: 48, height: 48,
+                decoration: BoxDecoration(
+                  color: greenAccent.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Center(child: Icon(Icons.trending_up_rounded, color: greenAccent, size: 24)),
+              ),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(_isUrdu ? 'آج کی کل فروخت' : "Today's Total Sales",
@@ -311,74 +338,121 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllSalesScreen())),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(color: greenAccent.withOpacity(0.25), borderRadius: BorderRadius.circular(12)),
+                  decoration: BoxDecoration(
+                    color: greenAccent.withOpacity(0.25),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: Text(_isUrdu ? 'دیکھیں' : 'View',
-                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)))),
+                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                ),
+              ),
             ]),
           ),
           const SizedBox(height: 12),
 
-          // Stats Grid
+          // ── Stats grid (2 × 2) ──
           Row(children: [
-            Expanded(child: _statCard(Icons.payments_rounded,       _isUrdu ? 'کیش'   : 'Cash',       _fmt(_cashCollected),    const Color(0xFF3B82F6), const Color(0xFFEFF6FF))),
+            Expanded(child: _statCard(
+              Icons.payments_rounded,
+              _isUrdu ? 'کیش' : 'Cash',
+              _fmt(_cashCollected),
+              const Color(0xFF3B82F6),
+              const Color(0xFFEFF6FF),
+            )),
             const SizedBox(width: 10),
-            Expanded(child: _statCard(Icons.credit_card_rounded,    _isUrdu ? 'ادھار'  : 'Credit',     _fmt(_creditGiven),      const Color(0xFFF59E0B), const Color(0xFFFFFBEB))),
+            Expanded(child: _statCard(
+              Icons.credit_card_rounded,
+              _isUrdu ? 'ادھار' : 'Credit',
+              _fmt(_creditGiven),
+              const Color(0xFFF59E0B),
+              const Color(0xFFFFFBEB),
+            )),
           ]),
           const SizedBox(height: 10),
           Row(children: [
-            Expanded(child: _statCard(Icons.account_balance_wallet_rounded, _isUrdu ? 'واجبات'   : 'Dues',       _fmt(_outstandingDues),  const Color(0xFFEF4444), const Color(0xFFFEF2F2))),
+            Expanded(child: _statCard(
+              Icons.account_balance_wallet_rounded,
+              _isUrdu ? 'واجبات' : 'Dues',
+              _fmt(_outstandingDues),
+              const Color(0xFFEF4444),
+              const Color(0xFFFEF2F2),
+            )),
             const SizedBox(width: 10),
-            Expanded(child: _statCard(Icons.star_rounded,           _isUrdu ? 'کمیشن' : 'Commission', _fmt(_commissionEarned), const Color(0xFF8B5CF6), const Color(0xFFF5F3FF))),
+            Expanded(child: _statCard(
+              Icons.star_rounded,
+              _isUrdu ? 'کمیشن' : 'Commission',
+              _fmt(_commissionEarned),
+              const Color(0xFF8B5CF6),
+              const Color(0xFFF5F3FF),
+            )),
           ]),
           const SizedBox(height: 10),
 
-          // Payments received
+          // ── Payments received ──
           _infoTile(
-            icon: Icons.moving_rounded, iconColor: const Color(0xFF3B82F6),
-            bgColor: const Color(0xFFEFF6FF), borderColor: const Color(0xFF3B82F6),
+            icon: Icons.moving_rounded,
+            iconColor: const Color(0xFF3B82F6),
+            bgColor: const Color(0xFFEFF6FF),
+            borderColor: const Color(0xFF3B82F6),
             title: _isUrdu ? 'آج کی وصولی' : 'Payments Received Today',
             subtitle: _fmt(_paymentsReceived),
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerListScreen())),
           ),
           const SizedBox(height: 10),
 
-          // Overdue alert
+          // ── Overdue alert ──
           if (_overdueCustomers > 0) ...[
             _infoTile(
-              icon: Icons.warning_amber_rounded, iconColor: const Color(0xFFEF4444),
-              bgColor: const Color(0xFFFEF2F2), borderColor: const Color(0xFFEF4444),
+              icon: Icons.warning_amber_rounded,
+              iconColor: const Color(0xFFEF4444),
+              bgColor: const Color(0xFFFEF2F2),
+              borderColor: const Color(0xFFEF4444),
               title: _isUrdu ? 'میعاد گزرے گاہک' : 'Overdue Customers',
               subtitle: _isUrdu ? '$_overdueCustomers گاہک' : '$_overdueCustomers customers overdue',
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerListScreen())),
               actionLabel: _isUrdu ? 'دیکھیں' : 'View',
             ),
             const SizedBox(height: 18),
-          ] else const SizedBox(height: 8),
+          ] else
+            const SizedBox(height: 8),
 
-          // Quick Actions
+          // ── Quick Actions ──
           Text(_isUrdu ? 'فوری اقدامات' : 'Quick Actions',
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: textDark)),
           const SizedBox(height: 10),
           Row(children: [
-            Expanded(child: _quickAction(Icons.receipt_long_rounded, _isUrdu ? 'تمام فروخت' : 'All Sales', greenAccent,
-              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllSalesScreen())))),
+            Expanded(child: _quickAction(
+              Icons.receipt_long_rounded,
+              _isUrdu ? 'تمام فروخت' : 'All Sales',
+              greenAccent,
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllSalesScreen())),
+            )),
             const SizedBox(width: 10),
-            Expanded(child: _quickAction(Icons.bar_chart_rounded, _isUrdu ? 'روزانہ رپورٹ' : 'Daily Report', const Color(0xFF3B82F6),
-              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DailyReportScreen())))),
+            Expanded(child: _quickAction(
+              Icons.bar_chart_rounded,
+              _isUrdu ? 'روزانہ رپورٹ' : 'Daily Report',
+              const Color(0xFF3B82F6),
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DailyReportScreen())),
+            )),
             const SizedBox(width: 10),
-            Expanded(child: _quickAction(Icons.history_rounded, _isUrdu ? 'لاگ' : 'Activity', const Color(0xFF8B5CF6),
-              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityLogScreen())))),
+            Expanded(child: _quickAction(
+              Icons.history_rounded,
+              _isUrdu ? 'لاگ' : 'Activity',
+              const Color(0xFF8B5CF6),
+              () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityLogScreen())),
+            )),
           ]),
           const SizedBox(height: 18),
 
-          // Recent Activity
+          // ── Recent Activity ──
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             Text(_isUrdu ? 'حالیہ سرگرمیاں' : 'Recent Activity',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: textDark)),
             GestureDetector(
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityLogScreen())),
               child: Text(_isUrdu ? 'سب دیکھیں' : 'See All',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: greenAccent))),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: greenAccent)),
+            ),
           ]),
           const SizedBox(height: 10),
           _recentActivity.isEmpty ? _emptyActivity() : _activityList(),
@@ -387,15 +461,21 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
+  // ── Stat card widget ──
   Widget _statCard(IconData icon, String label, String value, Color color, Color bg) {
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withOpacity(0.2), width: 1.5)),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withOpacity(0.2), width: 1.5),
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(width: 34, height: 34,
+        Container(
+          width: 34, height: 34,
           decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: BorderRadius.circular(10)),
-          child: Center(child: Icon(icon, color: color, size: 17))),
+          child: Center(child: Icon(icon, color: color, size: 17)),
+        ),
         const SizedBox(height: 8),
         Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color.withOpacity(0.8))),
         const SizedBox(height: 2),
@@ -404,30 +484,44 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
+  // ── Info tile widget ──
   Widget _infoTile({
-    required IconData icon, required Color iconColor, required Color bgColor,
-    required Color borderColor, required String title, required String subtitle,
-    required VoidCallback onTap, String? actionLabel,
+    required IconData  icon,
+    required Color     iconColor,
+    required Color     bgColor,
+    required Color     borderColor,
+    required String    title,
+    required String    subtitle,
+    required VoidCallback onTap,
+    String? actionLabel,
   }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: double.infinity, padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: bgColor, borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: borderColor.withOpacity(0.3), width: 1.5)),
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: borderColor.withOpacity(0.3), width: 1.5),
+        ),
         child: Row(children: [
-          Container(width: 40, height: 40,
+          Container(
+            width: 40, height: 40,
             decoration: BoxDecoration(color: iconColor.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
-            child: Center(child: Icon(icon, color: iconColor, size: 20))),
+            child: Center(child: Icon(icon, color: iconColor, size: 20)),
+          ),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: iconColor)),
             Text(subtitle, style: TextStyle(fontSize: 11, color: iconColor.withOpacity(0.7), fontWeight: FontWeight.w600)),
           ])),
           if (actionLabel != null)
-            Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(color: iconColor, borderRadius: BorderRadius.circular(16)),
-              child: Text(actionLabel, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)))
+              child: Text(actionLabel, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+            )
           else
             Icon(Icons.chevron_right_rounded, color: iconColor.withOpacity(0.5)),
         ]),
@@ -435,27 +529,37 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
+  // ── Quick action button ──
   Widget _quickAction(IconData icon, String label, Color color, VoidCallback onTap) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: color.withOpacity(0.25), width: 1.5)),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: color.withOpacity(0.25), width: 1.5),
+        ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, color: color, size: 22),
           const SizedBox(height: 5),
-          Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color), textAlign: TextAlign.center),
+          Text(label,
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color),
+            textAlign: TextAlign.center),
         ]),
       ),
     );
   }
 
+  // ── Activity list ──
   Widget _activityList() {
     final items = _recentActivity.take(10).toList();
     return Container(
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)]),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)],
+      ),
       child: Column(
         children: items.asMap().entries.map((entry) {
           final i    = entry.key;
@@ -467,12 +571,18 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
               child: Row(children: [
-                Container(width: 36, height: 36,
-                  decoration: BoxDecoration(color: (meta['color'] as Color).withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
-                  child: Center(child: Icon(meta['icon'] as IconData, color: meta['color'] as Color, size: 17))),
+                Container(
+                  width: 36, height: 36,
+                  decoration: BoxDecoration(
+                    color: (meta['color'] as Color).withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Center(child: Icon(meta['icon'] as IconData, color: meta['color'] as Color, size: 17)),
+                ),
                 const SizedBox(width: 10),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(desc, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: textDark),
+                  Text(desc,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: textDark),
                     maxLines: 1, overflow: TextOverflow.ellipsis),
                   Row(children: [
                     if (by.isNotEmpty) ...[
@@ -493,14 +603,19 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
     );
   }
 
+  // ── Empty activity ──
   Widget _emptyActivity() {
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)]),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)],
+      ),
       child: Center(child: Text(
         _isUrdu ? 'آج کوئی سرگرمی نہیں' : 'No activity today yet',
-        style: const TextStyle(color: textMuted, fontSize: 13, fontWeight: FontWeight.w600))),
+        style: const TextStyle(color: textMuted, fontSize: 13, fontWeight: FontWeight.w600),
+      )),
     );
   }
 
@@ -515,22 +630,30 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         Text(_isUrdu ? 'مینیجر، گاہک اور ملازمین' : 'Managers, customers & employees',
           style: const TextStyle(fontSize: 12, color: textMuted, fontWeight: FontWeight.w600)),
         const SizedBox(height: 16),
-        _navCard(_isUrdu ? 'مینیجر' : 'Managers',
+        _navCard(
+          _isUrdu ? 'مینیجر' : 'Managers',
           _isUrdu ? 'تمام مینیجر دیکھیں، شامل کریں' : 'View, add & manage all managers',
           Icons.manage_accounts_rounded, greenAccent,
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ManagerListScreen()))),
-        _navCard(_isUrdu ? 'گاہک' : 'Customers',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ManagerListScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'گاہک' : 'Customers',
           _isUrdu ? 'تمام رجسٹرڈ گاہک' : 'All registered credit customers',
           Icons.people_rounded, const Color(0xFFF59E0B),
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerListScreen()))),
-        _navCard(_isUrdu ? 'ملازمین' : 'Employees',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerListScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'ملازمین' : 'Employees',
           _isUrdu ? 'تمام مینیجرز کے ملازمین' : 'Employees across all managers',
           Icons.badge_rounded, const Color(0xFF3B82F6),
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmployeeListScreen()))),
-        _navCard(_isUrdu ? 'بغیر ایپ ادھار' : 'Off-App Credit',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EmployeeListScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'بغیر ایپ ادھار' : 'Off-App Credit',
           _isUrdu ? 'غیر رجسٹرڈ ادھار گاہک' : 'Unregistered credit customers',
           Icons.person_off_rounded, const Color(0xFFEF4444),
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OffAppCreditListScreen()))),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OffAppCreditListScreen())),
+        ),
       ]),
     );
   }
@@ -546,38 +669,52 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         Text(_isUrdu ? 'تمام ٹرانزیکشن اور لاگ' : 'Transactions, logs & analytics',
           style: const TextStyle(fontSize: 12, color: textMuted, fontWeight: FontWeight.w600)),
         const SizedBox(height: 16),
-        _navCard(_isUrdu ? 'تمام فروخت' : 'All Sales',
+        _navCard(
+          _isUrdu ? 'تمام فروخت' : 'All Sales',
           _isUrdu ? 'مکمل فروخت تاریخ' : 'Filter & browse every transaction',
           Icons.receipt_long_rounded, const Color(0xFF3B82F6),
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllSalesScreen()))),
-        _navCard(_isUrdu ? 'سرگرمی لاگ' : 'Activity Log',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AllSalesScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'سرگرمی لاگ' : 'Activity Log',
           _isUrdu ? 'تمام مینیجر سرگرمیاں' : 'Every manager action, before & after',
           Icons.history_rounded, const Color(0xFF8B5CF6),
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityLogScreen()))),
-        _navCard(_isUrdu ? 'روزانہ رپورٹ' : 'Daily Report',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityLogScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'روزانہ رپورٹ' : 'Daily Report',
           _isUrdu ? 'آج کی مکمل رپورٹ' : 'Full end-of-day report with PDF',
           Icons.bar_chart_rounded, greenAccent,
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DailyReportScreen()))),
-        _navCard(_isUrdu ? 'کمیشن سیٹنگز' : 'Commission Settings',
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DailyReportScreen())),
+        ),
+        _navCard(
+          _isUrdu ? 'کمیشن سیٹنگز' : 'Commission Settings',
           _isUrdu ? 'کمیشن ریٹ اور تاریخ' : 'View & update global commission rate',
           Icons.percent_rounded, const Color(0xFFF59E0B),
-          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CommissionSettingsScreen()))),
+          () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CommissionSettingsScreen())),
+        ),
       ]),
     );
   }
 
+  // ── Shared nav card ──
   Widget _navCard(String title, String subtitle, IconData icon, Color color, VoidCallback onTap) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)]),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 10)],
+        ),
         child: Row(children: [
-          Container(width: 46, height: 46,
+          Container(
+            width: 46, height: 46,
             decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(14)),
-            child: Center(child: Icon(icon, color: color, size: 22))),
+            child: Center(child: Icon(icon, color: color, size: 22)),
+          ),
           const SizedBox(width: 14),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: textDark)),
@@ -591,16 +728,21 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
 
   // ── BOTTOM NAV ───────────────────────────────────────────
   Widget _buildBottomNav() {
-    final tabs  = _isUrdu
+    final tabs = _isUrdu
         ? ['ڈیش بورڈ', 'لوگ', 'رپورٹ', 'وینڈرز', 'سیٹنگز']
         : ['Dashboard', 'People', 'Reports', 'Vendors', 'Settings'];
     final icons = [
-      Icons.dashboard_rounded, Icons.people_rounded, Icons.bar_chart_rounded,
-      Icons.local_shipping_rounded, Icons.settings_rounded,
+      Icons.dashboard_rounded,
+      Icons.people_rounded,
+      Icons.bar_chart_rounded,
+      Icons.local_shipping_rounded,
+      Icons.settings_rounded,
     ];
     return Container(
-      decoration: BoxDecoration(color: Colors.white,
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 20, offset: const Offset(0, -4))]),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 20, offset: const Offset(0, -4))],
+      ),
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
@@ -609,18 +751,25 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             children: List.generate(5, (i) {
               final sel = _selectedTab == i;
               return GestureDetector(
-                onTap: () { setState(() => _selectedTab = i); if (i == 0) _loadDashboard(); },
+                onTap: () {
+                  setState(() => _selectedTab = i);
+                  if (i == 0) _loadDashboard();
+                },
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
                   padding: EdgeInsets.symmetric(horizontal: sel ? 14 : 8, vertical: 6),
                   decoration: BoxDecoration(
                     color: sel ? greenAccent.withOpacity(0.12) : Colors.transparent,
-                    borderRadius: BorderRadius.circular(12)),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Icon(icons[i], color: sel ? greenAccent : textMuted, size: 20),
                     const SizedBox(height: 2),
-                    Text(tabs[i], style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700,
-                      color: sel ? greenAccent : textMuted)),
+                    Text(tabs[i],
+                      style: TextStyle(
+                        fontSize: 9, fontWeight: FontWeight.w700,
+                        color: sel ? greenAccent : textMuted,
+                      )),
                   ]),
                 ),
               );

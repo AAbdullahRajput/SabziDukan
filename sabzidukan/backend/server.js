@@ -2445,36 +2445,56 @@ ownerRouter.get('/vegetables/:id/history', async (req, res) => {
 // ============================================================
 app.get('/api/manager/dashboard', verifyToken, isManager, async (req, res) => {
   const managerId = req.user.id;
-  const today = new Date().toISOString().split('T')[0];
+ 
+  // ✅ FIX: Use Pakistan timezone (PKT = UTC+5) instead of raw UTC
+  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Karachi" }));
+  const today = now.toISOString().split('T')[0];
+ 
   log('MANAGER /dashboard - managerId:', managerId, '| today:', today);
   try {
+    // ✅ FIX: Cash & Credit — count ALL transactions recorded by manager today (any status)
     const [[txnStats]] = await db.query(`
       SELECT
         COUNT(*) AS totalTxns,
         COALESCE(SUM(CASE WHEN type='cash'   THEN total_amount ELSE 0 END), 0) AS cashCollected,
         COALESCE(SUM(CASE WHEN type='credit' THEN total_amount ELSE 0 END), 0) AS creditGiven
       FROM transactions
-      WHERE recorded_by = ? AND DATE(created_at) = ? AND is_return = 0
+      WHERE recorded_by = ?
+        AND DATE(CONVERT_TZ(created_at, '+00:00', '+05:00')) = ?
+        AND is_return = 0
     `, [managerId, today]);
-
+ 
+    // ✅ FIX: Payments received today by this manager (PKT timezone)
     const [[pymtStats]] = await db.query(`
       SELECT COALESCE(SUM(amount), 0) AS paymentsReceived
-      FROM payments WHERE received_by = ? AND DATE(paid_at) = ?
+      FROM payments
+      WHERE received_by = ?
+        AND DATE(CONVERT_TZ(paid_at, '+00:00', '+05:00')) = ?
     `, [managerId, today]);
-
+ 
+    // ✅ FIX: Vendor payouts today by this manager (PKT timezone)
     const [[vpStats]] = await db.query(`
       SELECT COALESCE(SUM(amount_paid), 0) AS vendorPayouts
-      FROM vendor_payouts WHERE paid_by = ? AND DATE(paid_at) = ?
+      FROM vendor_payouts
+      WHERE paid_by = ?
+        AND DATE(CONVERT_TZ(paid_at, '+00:00', '+05:00')) = ?
     `, [managerId, today]);
-
+ 
+    // Overdue customers (no timezone issue — just date comparison)
     const [[overdueRows]] = await db.query(`
       SELECT COUNT(DISTINCT customer_id) AS overdueCustomers
       FROM transactions
-      WHERE type='credit' AND status != 'paid'
-        AND due_date IS NOT NULL AND due_date < CURDATE()
+      WHERE type='credit'
+        AND status != 'paid'
+        AND due_date IS NOT NULL
+        AND due_date < CURDATE()
     `);
-
-    log('MANAGER /dashboard - totalTxns:', txnStats.totalTxns);
+ 
+    log('MANAGER /dashboard - totalTxns:', txnStats.totalTxns,
+        '| cash:', txnStats.cashCollected,
+        '| credit:', txnStats.creditGiven,
+        '| payments:', pymtStats.paymentsReceived);
+ 
     res.json({
       success: true,
       data: {
@@ -2728,28 +2748,44 @@ app.get('/api/manager/customers/search', verifyToken, isManager, async (req, res
 // ENDPOINT: GET /api/manager/customers?search=&filter=
 // ============================================================
 app.get('/api/manager/customers', verifyToken, isManager, async (req, res) => {
-  const { search, filter } = req.query;
+  const search = (req.query.search && req.query.search !== 'undefined' && req.query.search !== 'null')
+    ? req.query.search.trim() : null;
+  const filter = (req.query.filter && req.query.filter !== 'undefined' && req.query.filter !== 'null')
+    ? req.query.filter.trim() : null;
+ 
   log('MANAGER /customers - search:', search, '| filter:', filter);
   try {
     let where = `u.role IN ('customer','customer_vendor')`;
     const params = [];
-    if (search) {
+ 
+    if (search && search.length > 0) {
       where += ` AND (u.full_name LIKE ? OR u.phone LIKE ? OR u.nickname LIKE ? OR u.unique_id LIKE ?)`;
       const like = `%${search}%`;
       params.push(like, like, like, like);
     }
     if (filter === 'Inactive') where += ` AND u.is_active = 0`;
-
+ 
     const [rows] = await db.query(`
       SELECT u.id, u.unique_id, u.full_name, u.phone, u.nickname, u.is_active,
              COALESCE(SUM(CASE WHEN t.status != 'paid' THEN t.balance_due ELSE 0 END), 0) AS outstandingBalance,
-             MAX(t.created_at) AS lastTxnDate
+             MAX(t.created_at) AS lastTxnDate,
+             CASE
+               WHEN EXISTS (
+                 SELECT 1 FROM transactions t2
+                 WHERE t2.customer_id = u.id
+                   AND t2.type = 'credit'
+                   AND t2.status != 'paid'
+                   AND t2.due_date IS NOT NULL
+                   AND t2.due_date < CURDATE()
+               ) THEN 1 ELSE 0
+             END AS isOverdue
       FROM users u
       LEFT JOIN transactions t ON t.customer_id = u.id
       WHERE ${where}
       GROUP BY u.id
       ORDER BY outstandingBalance DESC, u.full_name
     `, params);
+ 
     res.json({ success: true, data: rows });
   } catch (err) {
     logErr('MANAGER /customers', err);
@@ -3065,6 +3101,26 @@ app.post('/api/manager/off-app-customers/:id/payment', verifyToken, isManager, a
     res.status(500).json({ success: false, message: 'Server error' });
   } finally {
     conn.release();
+  }
+});
+
+app.get('/api/manager/offapp', verifyToken, isManager, async (req, res) => {
+  const search = req.query.search || null;
+  try {
+    let where = `status != 'linked'`;
+    const params = [];
+    if (search) {
+      where += ` AND (full_name LIKE ? OR phone LIKE ?)`;
+      params.push(`%${search}%`, `%${search}%`);
+    }
+    const [rows] = await db.query(
+      `SELECT * FROM off_app_customers WHERE ${where} ORDER BY created_at DESC`,
+      params
+    );
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    logErr('MANAGER GET /offapp', err);
+    res.status(500).json({ success: false, message: 'Server error' });
   }
 });
 
@@ -3546,18 +3602,37 @@ app.get('/api/manager/employees/:id', verifyToken, isManager, async (req, res) =
       [req.params.id, req.user.id]
     );
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found' });
-
+ 
     const [salaryHistory] = await db.query(`
       SELECT sp.*, u.full_name AS paidByName
       FROM salary_payments sp JOIN users u ON u.id=sp.paid_by
       WHERE sp.user_id=? ORDER BY sp.paid_at DESC
     `, [req.params.id]);
-
+ 
     const [[currentSalary]] = await db.query(
-      `SELECT * FROM salaries WHERE user_id=? ORDER BY id DESC LIMIT 1`, [req.params.id]
+      `SELECT * FROM salaries WHERE user_id=? ORDER BY id DESC LIMIT 1`,
+      [req.params.id]
     );
-
-    res.json({ success: true, data: { employee, salaryHistory, currentSalary } });
+ 
+    // ✅ FIX: Calculate total paid and total deductions
+    const [[paymentSummary]] = await db.query(`
+      SELECT
+        COALESCE(SUM(CASE WHEN type != 'deduction' THEN amount ELSE 0 END), 0) AS totalPaid,
+        COALESCE(SUM(CASE WHEN type = 'deduction'  THEN amount ELSE 0 END), 0) AS totalDeductions,
+        COALESCE(SUM(CASE WHEN type = 'advance'    THEN amount ELSE 0 END), 0) AS totalAdvance,
+        COALESCE(SUM(CASE WHEN type = 'salary'     THEN amount ELSE 0 END), 0) AS totalSalaryPaid
+      FROM salary_payments WHERE user_id=?
+    `, [req.params.id]);
+ 
+    res.json({
+      success: true,
+      data: {
+        employee,
+        salaryHistory,
+        currentSalary,
+        paymentSummary  // ✅ NEW: totals for display
+      }
+    });
   } catch (err) {
     logErr('MANAGER /employees/:id', err);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -3672,6 +3747,984 @@ app.put('/api/manager/notifications/:id/read', verifyToken, isManager, async (re
     res.json({ success: true });
   } catch (err) {
     logErr('MANAGER /notifications/:id/read', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+
+// ════════════════════════════════════════════════════════════════════════
+//  REPORT ENDPOINTS  — paste these BEFORE app.listen() in server.js
+//  All routes are  /api/owner/reports/*  and require owner token
+// ════════════════════════════════════════════════════════════════════════
+
+// ── MIDDLEWARE reuse (already defined in your server.js) ─────────────────
+// verifyToken   → checks Bearer JWT
+// isOwner       → checks req.user.role === 'owner'
+// ─────────────────────────────────────────────────────────────────────────
+
+// ════════════════════════════════════════════════════════════════════════
+//  GET  /api/owner/reports/sales
+//  Query params:
+//    type        = cash | credit
+//    isReturn    = 1
+//    managerId   = <id>
+//    from        = YYYY-MM-DD
+//    to          = YYYY-MM-DD
+// ════════════════════════════════════════════════════════════════════════
+app.get('/api/owner/reports/sales', verifyToken, isOwner, async (req, res) => {
+  const { type, isReturn, managerId, from, to } = req.query;
+  try {
+    let where  = 'WHERE 1=1';
+    const vals = [];
+
+    if (type)      { where += ' AND t.type = ?';         vals.push(type); }
+    if (isReturn)  { where += ' AND t.is_return = 1'; }
+    else           { where += ' AND t.is_return = 0'; }  // default: sales only
+    if (managerId) { where += ' AND t.recorded_by = ?';  vals.push(managerId); }
+    if (from)      { where += ' AND DATE(t.created_at) >= ?'; vals.push(from); }
+    if (to)        { where += ' AND DATE(t.created_at) <= ?'; vals.push(to); }
+
+    const [rows] = await db.query(`
+      SELECT
+        t.id,
+        t.txn_ref,
+        t.type,
+        t.total_amount,
+        t.amount_paid,
+        t.balance_due,
+        t.status,
+        t.is_return,
+        t.created_at,
+        -- customer name (registered or off-app)
+        COALESCE(cu.full_name, oa.full_name, 'Walk-in') AS customerName,
+        -- recorded by
+        u.full_name AS recordedByName,
+        u.unique_id AS recordedByUniqueId,
+        -- items summary (comma list)
+        (SELECT GROUP_CONCAT(ti.vegetable_name, ' ', ti.quantity_kg, 'kg' SEPARATOR ', ')
+          FROM transaction_items ti WHERE ti.transaction_id = t.id
+        ) AS itemsSummary
+      FROM transactions t
+      LEFT JOIN users   cu ON cu.id = t.customer_id
+      LEFT JOIN off_app_customers oa ON oa.id = t.off_app_customer_id
+      LEFT JOIN users   u  ON u.id  = t.recorded_by
+      ${where}
+      ORDER BY t.created_at DESC
+      LIMIT 500
+    `, vals);
+
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    console.error('GET /reports/sales', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ════════════════════════════════════════════════════════════════════════
+//  GET  /api/owner/reports/daily?date=YYYY-MM-DD
+// ════════════════════════════════════════════════════════════════════════
+app.get('/api/owner/reports/daily', verifyToken, isOwner, async (req, res) => {
+  const date = req.query.date || new Date().toISOString().split('T')[0];
+  try {
+    // ── 1. Sales summary ─────────────────────────────────────────────
+    const [[salesRow]] = await db.query(`
+      SELECT
+        COALESCE(SUM(total_amount), 0)                              AS totalRevenue,
+        COALESCE(SUM(CASE WHEN type='cash'   THEN total_amount END), 0) AS cashSales,
+        COALESCE(SUM(CASE WHEN type='credit' THEN total_amount END), 0) AS creditSales,
+        COUNT(*)                                                    AS totalTxns,
+        COALESCE(SUM(CASE WHEN is_return=1   THEN total_amount END), 0) AS returnsAmount,
+        SUM(is_return)                                              AS returnsCount
+      FROM transactions
+      WHERE DATE(created_at) = ? AND is_return = 0
+    `, [date]);
+
+    // returns on that date
+    const [[returnsRow]] = await db.query(`
+      SELECT
+        COALESCE(SUM(total_amount),0) AS returnsAmount,
+        COUNT(*) AS returnsCount
+      FROM transactions
+      WHERE DATE(created_at) = ? AND is_return = 1
+    `, [date]);
+
+    // ── 2. Payments received ──────────────────────────────────────────
+    const [[payRow]] = await db.query(`
+      SELECT COALESCE(SUM(amount),0) AS total
+      FROM payments
+      WHERE DATE(paid_at) = ?
+    `, [date]);
+
+    // ── 3. Vegetable-wise breakdown ───────────────────────────────────
+    const [vegRows] = await db.query(`
+      SELECT
+        ti.vegetable_name,
+        ROUND(SUM(ti.quantity_kg), 2)  AS totalKg,
+        COALESCE(SUM(ti.line_total),0) AS totalRevenue
+      FROM transaction_items ti
+      JOIN transactions t ON t.id = ti.transaction_id
+      WHERE DATE(t.created_at) = ? AND t.is_return = 0
+      GROUP BY ti.vegetable_name
+      ORDER BY totalRevenue DESC
+    `, [date]);
+
+    // ── 4. Vendor summary ─────────────────────────────────────────────
+    const [vendorRows] = await db.query(`
+      SELECT
+        ti.vendor_name                  AS vendorName,
+        ROUND(SUM(ti.quantity_kg), 2)   AS kgSupplied,
+        COALESCE(SUM(ti.line_total),0)  AS grossSales,
+        COALESCE(SUM(ti.commission_amt),0) AS commission
+      FROM transaction_items ti
+      JOIN transactions t ON t.id = ti.transaction_id
+      WHERE DATE(t.created_at) = ? AND t.is_return = 0 AND ti.vendor_id IS NOT NULL
+      GROUP BY ti.vendor_id, ti.vendor_name
+      ORDER BY grossSales DESC
+    `, [date]);
+
+    // ── 5. Credit customers summary ───────────────────────────────────
+    const [creditRows] = await db.query(`
+      SELECT
+        u.full_name AS name,
+        COALESCE(SUM(t.balance_due),0) AS balance_due
+      FROM transactions t
+      JOIN users u ON u.id = t.customer_id
+      WHERE t.type = 'credit' AND t.status != 'paid' AND t.is_return = 0
+      GROUP BY t.customer_id
+      ORDER BY balance_due DESC
+      LIMIT 10
+    `);
+
+    const [[overdueRow]] = await db.query(`
+      SELECT COUNT(DISTINCT customer_id) AS cnt
+      FROM transactions
+      WHERE type='credit' AND status!='paid' AND due_date < CURDATE() AND is_return=0
+        AND customer_id IS NOT NULL
+    `);
+
+    const [[totalOutRow]] = await db.query(`
+      SELECT COALESCE(SUM(balance_due),0) AS tot
+      FROM transactions
+      WHERE type='credit' AND status!='paid' AND is_return=0
+    `);
+
+    // ── 6. Manager activity ───────────────────────────────────────────
+    const [mgrRows] = await db.query(`
+      SELECT
+        u.full_name AS managerName,
+        COUNT(t.id) AS txnCount,
+        COALESCE(SUM(t.total_amount),0) AS totalSales
+      FROM transactions t
+      JOIN users u ON u.id = t.recorded_by
+      WHERE DATE(t.created_at) = ? AND t.is_return = 0
+      GROUP BY t.recorded_by
+      ORDER BY totalSales DESC
+    `, [date]);
+
+    // ── 7. Off-app updates (credit changes that day) ──────────────────
+    const [offAppRows] = await db.query(`
+      SELECT full_name, balance_due
+      FROM off_app_customers
+      WHERE DATE(updated_at) = ? AND balance_due > 0
+      ORDER BY balance_due DESC
+      LIMIT 10
+    `, [date]);
+
+    res.json({
+      success: true,
+      data: {
+        date,
+        sales: {
+          totalRevenue:  salesRow.totalRevenue,
+          cashSales:     salesRow.cashSales,
+          creditSales:   salesRow.creditSales,
+          totalTxns:     salesRow.totalTxns,
+          returnsAmount: returnsRow.returnsAmount,
+          returnsCount:  returnsRow.returnsCount,
+        },
+        paymentsReceived:   payRow.total,
+        vegetableBreakdown: vegRows,
+        vendorSummary:      vendorRows,
+        creditCustomers:    creditRows,
+        overdueCustomers:   overdueRow.cnt,
+        totalOutstanding:   totalOutRow.tot,
+        managerActivity:    mgrRows,
+        offAppUpdates:      offAppRows,
+      }
+    });
+  } catch (err) {
+    console.error('GET /reports/daily', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ════════════════════════════════════════════════════════════════════════
+//  GET  /api/owner/reports/activity
+//  Query params:
+//    managerId  = <id>
+//    actionType = <enum value>
+//    from       = YYYY-MM-DD
+//    to         = YYYY-MM-DD
+// ════════════════════════════════════════════════════════════════════════
+app.get('/api/owner/reports/activity', verifyToken, isOwner, async (req, res) => {
+  const { managerId, actionType, from, to } = req.query;
+  try {
+    let where  = 'WHERE 1=1';
+    const vals = [];
+
+    if (managerId)  { where += ' AND al.performed_by = ?'; vals.push(managerId); }
+    if (actionType) { where += ' AND al.action_type = ?';  vals.push(actionType); }
+    if (from)       { where += ' AND DATE(al.performed_at) >= ?'; vals.push(from); }
+    if (to)         { where += ' AND DATE(al.performed_at) <= ?'; vals.push(to); }
+
+    const [rows] = await db.query(`
+      SELECT
+        al.id,
+        al.action_type,
+        al.record_type,
+        al.record_id,
+        al.old_values,
+        al.new_values,
+        al.description,
+        al.performed_at,
+        u.full_name  AS performedByName,
+        u.unique_id  AS performedByUniqueId
+      FROM activity_log al
+      LEFT JOIN users u ON u.id = al.performed_by
+      ${where}
+      ORDER BY al.performed_at DESC
+      LIMIT 500
+    `, vals);
+
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    console.error('GET /reports/activity', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ════════════════════════════════════════════════════════════════════════
+//  GET  /api/owner/reports/commission
+//  Returns current rate + full change history
+// ════════════════════════════════════════════════════════════════════════
+app.get('/api/owner/reports/commission', verifyToken, isOwner, async (req, res) => {
+  try {
+    const [[settings]] = await db.query(
+      `SELECT commission_rate FROM shop_settings WHERE id = 1`
+    );
+    const [history] = await db.query(`
+      SELECT
+        ch.id,
+        ch.old_rate,
+        ch.new_rate,
+        ch.changed_at,
+        u.full_name AS changedByName,
+        u.unique_id AS changedByUniqueId
+      FROM commission_history ch
+      LEFT JOIN users u ON u.id = ch.changed_by
+      ORDER BY ch.changed_at DESC
+    `);
+
+    res.json({
+      success: true,
+      data: {
+        currentRate: settings ? settings.commission_rate : 5,
+        history
+      }
+    });
+  } catch (err) {
+    console.error('GET /reports/commission', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ════════════════════════════════════════════════════════════════════════
+//  PUT  /api/owner/reports/commission
+//  Body: { rate: number }
+//  Updates shop_settings AND logs to commission_history
+// ════════════════════════════════════════════════════════════════════════
+app.put('/api/owner/reports/commission', verifyToken, isOwner, async (req, res) => {
+  const { rate } = req.body;
+  const ownerId  = req.user.id;
+
+  if (rate === undefined || isNaN(rate) || rate < 0 || rate > 100) {
+    return res.status(400).json({ success: false, message: 'Invalid rate (0-100)' });
+  }
+
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    // get old rate
+    const [[old]] = await conn.query(
+      `SELECT commission_rate FROM shop_settings WHERE id = 1`
+    );
+    const oldRate = old ? parseFloat(old.commission_rate) : 5;
+
+    // update shop settings
+    await conn.query(
+      `UPDATE shop_settings SET commission_rate = ?, updated_by = ? WHERE id = 1`,
+      [rate, ownerId]
+    );
+
+    // record in commission_history
+    await conn.query(
+      `INSERT INTO commission_history (old_rate, new_rate, changed_by) VALUES (?, ?, ?)`,
+      [oldRate, rate, ownerId]
+    );
+
+    // activity log
+    await conn.query(`
+      INSERT INTO activity_log (performed_by, action_type, record_type, record_id,
+        old_values, new_values, description)
+      VALUES (?, 'commission_changed', 'shop_settings', 1, ?, ?, ?)
+    `, [
+      ownerId,
+      JSON.stringify({ commission_rate: oldRate }),
+      JSON.stringify({ commission_rate: rate }),
+      `Commission rate changed from ${oldRate}% to ${rate}%`
+    ]);
+
+    await conn.commit();
+    res.json({ success: true, message: 'Commission updated' });
+  } catch (err) {
+    await conn.rollback();
+    console.error('PUT /reports/commission', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  } finally {
+    conn.release();
+  }
+});
+
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/dashboard  —  Screen 52
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/dashboard', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  log('CUSTOMER GET /dashboard - customerId:', customerId);
+  try {
+    // Basic user info — no is_vendor (check vendors table separately)
+    const [[user]] = await db.query(
+      `SELECT full_name AS fullName, unique_id AS uniqueId FROM users WHERE id=?`,
+      [customerId]
+    );
+ 
+    // Check if this user is also a vendor (via vendors table)
+    const [[vendorCheck]] = await db.query(
+      `SELECT id FROM vendors WHERE user_id=? LIMIT 1`,
+      [customerId]
+    ).catch(() => [[null]]); // safe fallback if vendors table structure differs
+    const isVendor = !!vendorCheck;
+ 
+    // Outstanding balance — using 'type' not 'payment_type'
+    const [[bal]] = await db.query(
+      `SELECT 
+         COALESCE(SUM(balance_due), 0) AS outstandingBalance,
+         COALESCE(SUM(total_amount), 0) AS totalCreditPurchases
+       FROM transactions
+       WHERE customer_id=? AND type='credit' AND status != 'paid'`,
+      [customerId]
+    );
+ 
+    // Total paid
+    const [[paid]] = await db.query(
+      `SELECT COALESCE(SUM(amount), 0) AS totalPaid FROM payments WHERE customer_id=?`,
+      [customerId]
+    );
+ 
+    // Counts — guard is_return with IF EXISTS check
+    const [[counts]] = await db.query(
+      `SELECT COUNT(*) AS totalPurchases FROM transactions WHERE customer_id=?`,
+      [customerId]
+    );
+ 
+    // Try to get return count — gracefully fallback
+    let totalReturns = 0;
+    try {
+      const [[ret]] = await db.query(
+        `SELECT COUNT(*) AS totalReturns FROM transactions WHERE customer_id=? AND is_return=1`,
+        [customerId]
+      );
+      totalReturns = ret.totalReturns;
+    } catch (_) { totalReturns = 0; }
+ 
+    // Payment count
+    const [[payCounts]] = await db.query(
+      `SELECT COUNT(*) AS totalPayments FROM payments WHERE customer_id=?`,
+      [customerId]
+    );
+ 
+    // Recent purchases — last 10, using 'type' column
+    const [recentPurchases] = await db.query(
+      `SELECT t.id, t.type AS payment_type, t.total_amount, t.amount_paid,
+              t.balance_due, t.status, t.due_date, t.created_at,
+              GROUP_CONCAT(ti.vegetable_name ORDER BY ti.id SEPARATOR ', ') AS items_summary
+       FROM transactions t
+       LEFT JOIN transaction_items ti ON ti.transaction_id = t.id
+       WHERE t.customer_id=?
+       GROUP BY t.id
+       ORDER BY t.created_at DESC
+       LIMIT 10`,
+      [customerId]
+    );
+ 
+    res.json({
+      success: true,
+      data: {
+        ...user,
+        isVendor,
+        outstandingBalance: parseFloat(bal.outstandingBalance).toFixed(2),
+        totalCreditPurchases: parseFloat(bal.totalCreditPurchases).toFixed(2),
+        totalPaid: parseFloat(paid.totalPaid).toFixed(2),
+        totalPurchases: counts.totalPurchases,
+        totalReturns,
+        totalPayments: payCounts.totalPayments,
+        recentPurchases,
+      },
+    });
+  } catch (err) {
+    logErr('CUSTOMER GET /dashboard', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/transactions  —  Screen 53
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/transactions', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  const { type, status, from, to, isReturn } = req.query;
+  log('CUSTOMER GET /transactions - customerId:', customerId);
+ 
+  const conditions = [`t.customer_id = ?`];
+  const params = [customerId];
+ 
+  // 'type' is the actual column (cash/credit)
+  if (type) { conditions.push(`t.type = ?`); params.push(type); }
+  if (status) { conditions.push(`t.status = ?`); params.push(status); }
+  if (from) { conditions.push(`DATE(t.created_at) >= ?`); params.push(from); }
+  if (to)   { conditions.push(`DATE(t.created_at) <= ?`); params.push(to); }
+ 
+  // is_return guard — only add if column exists
+  let hasIsReturn = true;
+  if (isReturn !== undefined) {
+    conditions.push(`t.is_return = ?`);
+    params.push(isReturn === 'true' ? 1 : 0);
+  }
+ 
+  try {
+    const [rows] = await db.query(
+      `SELECT t.id, t.txn_ref, t.type AS payment_type, t.total_amount, t.amount_paid,
+              t.balance_due, t.status, t.due_date, t.created_at,
+              COALESCE(t.is_return, 0) AS is_return,
+              u.full_name AS manager_name,
+              GROUP_CONCAT(ti.vegetable_name ORDER BY ti.id SEPARATOR ', ') AS items_summary
+       FROM transactions t
+       LEFT JOIN users u ON u.id = t.recorded_by
+       LEFT JOIN transaction_items ti ON ti.transaction_id = t.id
+       WHERE ${conditions.join(' AND ')}
+       GROUP BY t.id
+       ORDER BY t.created_at DESC`,
+      params
+    );
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    logErr('CUSTOMER GET /transactions', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/transactions/:id  —  Screen 54
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/transactions/:id', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  const txnId = parseInt(req.params.id);
+  log('CUSTOMER GET /transactions/:id - txnId:', txnId);
+  try {
+    const [[txn]] = await db.query(
+  `SELECT t.id, t.txn_ref, t.type AS payment_type, t.total_amount, t.amount_paid,
+          t.balance_due, t.status, t.due_date, t.created_at,
+          COALESCE(t.is_return, 0) AS is_return,
+          u.full_name AS manager_name
+   FROM transactions t
+   LEFT JOIN users u ON u.id = t.recorded_by
+   WHERE t.id=? AND t.customer_id=?`,
+  [txnId, customerId]
+);
+ 
+    if (!txn) return res.status(404).json({ success: false, message: 'Transaction not found' });
+ 
+    // Items with vendor tag (no commission per FR-12)
+    // Safe version — no vendor join for now
+// REPLACE THIS in the receipt endpoint:
+const [items] = await db.query(
+  `SELECT ti.vegetable_name, ti.quantity_kg, ti.price_per_kg, ti.line_total
+   FROM transaction_items ti
+   WHERE ti.transaction_id=?`,
+  [txnId]
+);
+ 
+ 
+    res.json({
+      success: true,
+      data: {
+        ...txn,
+        items,
+        amount_paid: parseFloat(txn.amount_paid || 0).toFixed(2),
+        total_amount: parseFloat(txn.total_amount || 0).toFixed(2),
+        balance_due: parseFloat(txn.balance_due || 0).toFixed(2),
+      },
+    });
+  } catch (err) {
+    logErr('CUSTOMER GET /transactions/:id', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/transactions/:id/receipt  —  Screen 57 (single receipt)
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/transactions/:id/receipt', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  const txnId = parseInt(req.params.id);
+  log('CUSTOMER GET /transactions/:id/receipt - txnId:', txnId);
+  try {
+    const [[txn]] = await db.query(
+      `SELECT t.*, t.type AS payment_type, u.full_name AS manager_name
+       FROM transactions t
+       LEFT JOIN users u ON u.id = t.recorded_by
+       WHERE t.id=? AND t.customer_id=?`,
+      [txnId, customerId]
+    );
+    if (!txn) return res.status(404).json({ success: false, message: 'Not found' });
+ 
+    const [[customer]] = await db.query(
+      `SELECT full_name AS customerName, unique_id AS uniqueId FROM users WHERE id=?`,
+      [customerId]
+    );
+ 
+    // REPLACE WITH:
+const [items] = await db.query(
+  `SELECT ti.vegetable_name, ti.quantity_kg, ti.price_per_kg, ti.line_total
+   FROM transaction_items ti
+   WHERE ti.transaction_id=?`,
+  [txnId]
+);
+ 
+    // Shop settings — try common column names
+    let shopName = 'SabziDukan', shopPhone = '';
+    try {
+      const [[settings]] = await db.query(`SELECT * FROM settings LIMIT 1`);
+      shopName = settings?.shop_name || settings?.shopName || 'SabziDukan';
+      shopPhone = settings?.shop_phone || settings?.shopPhone || '';
+    } catch (_) {}
+ 
+    res.json({
+      success: true,
+      data: {
+        shopName,
+        shopPhone,
+        customerName: customer.customerName,
+        uniqueId: customer.uniqueId,
+        txnRef: txn.txn_ref,
+        totalAmount: parseFloat(txn.total_amount).toFixed(2),
+        amountPaid: parseFloat(txn.amount_paid || 0).toFixed(2),
+        outstandingBalance: parseFloat(txn.balance_due || 0).toFixed(2),
+        paymentType: txn.payment_type,
+        status: txn.status,
+        managerName: txn.manager_name,
+        items,
+        generatedAt: new Date().toISOString(),
+      },
+    });
+  } catch (err) {
+    logErr('CUSTOMER GET /transactions/:id/receipt', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/dues  —  Screen 55
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/dues', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  log('CUSTOMER GET /dues - customerId:', customerId);
+  try {
+    // Use 'type' not 'payment_type'
+    const [[bal]] = await db.query(
+      `SELECT
+         COALESCE(SUM(CASE WHEN status != 'paid' THEN balance_due ELSE 0 END), 0) AS outstandingBalance,
+         COALESCE((SELECT SUM(amount) FROM payments WHERE customer_id=?), 0) AS totalPaid
+       FROM transactions
+       WHERE customer_id=? AND type='credit'`,
+      [customerId, customerId]
+    );
+ 
+    // Unpaid / partial — 'type' column
+    const [unpaid] = await db.query(
+      `SELECT t.id, t.txn_ref, t.total_amount, t.amount_paid, t.balance_due AS remaining_amount,
+              t.status, t.due_date, t.created_at,
+              GROUP_CONCAT(ti.vegetable_name ORDER BY ti.id SEPARATOR ', ') AS items_summary
+       FROM transactions t
+       LEFT JOIN transaction_items ti ON ti.transaction_id = t.id
+       WHERE t.customer_id=? AND t.type='credit'
+             AND t.status IN ('unpaid', 'partial')
+       GROUP BY t.id
+       ORDER BY t.due_date IS NULL ASC, t.due_date ASC, t.created_at DESC`,
+      [customerId]
+    );
+ 
+    // Payment history
+    const [paymentHistory] = await db.query(
+      `SELECT p.id, p.amount, p.balance_before, p.balance_after,
+              p.paid_at AS created_at, u.full_name AS manager_name
+       FROM payments p
+       LEFT JOIN users u ON u.id = p.received_by
+       WHERE p.customer_id=?
+       ORDER BY p.paid_at DESC`,
+      [customerId]
+    );
+ 
+    res.json({
+      success: true,
+      data: {
+        outstandingBalance: parseFloat(bal.outstandingBalance).toFixed(2),
+        totalPaid: parseFloat(bal.totalPaid).toFixed(2),
+        unpaidTransactions: unpaid,
+        paymentHistory,
+      },
+    });
+  } catch (err) {
+    logErr('CUSTOMER GET /dues', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/payments  —  Screen 56
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/payments', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  const { from, to } = req.query;
+  log('CUSTOMER GET /payments - customerId:', customerId);
+ 
+  const conditions = [`p.customer_id = ?`];
+  const params = [customerId];
+  if (from) { conditions.push(`DATE(p.paid_at) >= ?`); params.push(from); }
+  if (to)   { conditions.push(`DATE(p.paid_at) <= ?`); params.push(to); }
+ 
+  try {
+    const [rows] = await db.query(
+      `SELECT p.id, p.amount, p.balance_before, p.balance_after,
+              p.paid_at AS created_at, u.full_name AS manager_name
+       FROM payments p
+       LEFT JOIN users u ON u.id = p.received_by
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY p.paid_at DESC`,
+      params
+    );
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    logErr('CUSTOMER GET /payments', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/receipt  —  Screen 57 (Full Dues Receipt)
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/receipt', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  log('CUSTOMER GET /receipt - customerId:', customerId);
+  try {
+    const [[customer]] = await db.query(
+      `SELECT full_name AS customerName, unique_id AS uniqueId FROM users WHERE id=?`,
+      [customerId]
+    );
+ 
+    const [[bal]] = await db.query(
+      `SELECT COALESCE(SUM(CASE WHEN status != 'paid' THEN balance_due ELSE 0 END), 0) AS outstandingBalance
+       FROM transactions
+       WHERE customer_id=? AND type='credit'`,
+      [customerId]
+    );
+ 
+    // Today's payments
+    const [[todayPaid]] = await db.query(
+      `SELECT COALESCE(SUM(amount), 0) AS amountPaidToday
+       FROM payments
+       WHERE customer_id=? AND DATE(paid_at) = CURDATE()`,
+      [customerId]
+    );
+ 
+    // Today's new credit purchases
+    const [[todayPurchases]] = await db.query(
+      `SELECT COALESCE(SUM(total_amount), 0) AS newPurchases
+       FROM transactions
+       WHERE customer_id=? AND type='credit' AND DATE(created_at) = CURDATE()`,
+      [customerId]
+    );
+ 
+    const previousBalance = parseFloat(bal.outstandingBalance)
+      + parseFloat(todayPaid.amountPaidToday)
+      - parseFloat(todayPurchases.newPurchases);
+ 
+    // Unpaid list
+    const [unpaidTxns] = await db.query(
+      `SELECT t.id, t.txn_ref, t.total_amount, t.balance_due, t.due_date, t.created_at,
+              GROUP_CONCAT(ti.vegetable_name SEPARATOR ', ') AS items_summary
+       FROM transactions t
+       LEFT JOIN transaction_items ti ON ti.transaction_id = t.id
+       WHERE t.customer_id=? AND t.type='credit' AND t.status IN ('unpaid', 'partial')
+       GROUP BY t.id
+       ORDER BY t.created_at`,
+      [customerId]
+    );
+ 
+    let shopName = 'SabziDukan';
+    try {
+      const [[settings]] = await db.query(`SELECT * FROM settings LIMIT 1`);
+      shopName = settings?.shop_name || settings?.shopName || 'SabziDukan';
+    } catch (_) {}
+ 
+    res.json({
+      success: true,
+      data: {
+        shopName,
+        customerName: customer.customerName,
+        uniqueId: customer.uniqueId,
+        previousBalance: Math.max(0, previousBalance).toFixed(2),
+        newPurchases: parseFloat(todayPurchases.newPurchases).toFixed(2),
+        amountPaidToday: parseFloat(todayPaid.amountPaidToday).toFixed(2),
+        outstandingBalance: parseFloat(bal.outstandingBalance).toFixed(2),
+        unpaidTransactions: unpaidTxns,
+        generatedAt: new Date().toISOString(),
+      },
+    });
+  } catch (err) {
+    logErr('CUSTOMER GET /receipt', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/balance  —  Quick balance
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/balance', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  try {
+    const [[bal]] = await db.query(
+      `SELECT COALESCE(SUM(balance_due), 0) AS outstandingBalance
+       FROM transactions
+       WHERE customer_id=? AND type='credit' AND status != 'paid'`,
+      [customerId]
+    );
+    res.json({ success: true, data: { outstandingBalance: parseFloat(bal.outstandingBalance).toFixed(2) } });
+  } catch (err) {
+    logErr('CUSTOMER GET /balance', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/notifications  —  Screen 58
+// Run this first to find your actual column names:
+//   DESCRIBE notifications;
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/notifications', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  log('CUSTOMER GET /notifications - customerId:', customerId);
+  try {
+    // First check what columns exist in notifications
+    const [cols] = await db.query(`DESCRIBE notifications`);
+    const colNames = cols.map(c => c.Field);
+    log('Notifications columns:', colNames);
+ 
+    // Build SELECT based on available columns
+    const titleCol   = colNames.includes('title')   ? 'title'   : colNames.includes('subject') ? 'subject' : 'NULL AS title';
+    const messageCol = colNames.includes('message')  ? 'message' : colNames.includes('body')    ? 'body'    : colNames.includes('content') ? 'content' : 'NULL AS message';
+    const typeCol    = colNames.includes('type')     ? 'type'    : 'NULL AS type';
+    const isReadCol  = colNames.includes('is_read')  ? 'is_read' : '1 AS is_read';
+    const userCol    = colNames.includes('user_id')  ? 'user_id' : colNames.includes('recipient_id') ? 'recipient_id' : 'user_id';
+ 
+    const [rows] = await db.query(
+      `SELECT id, ${typeCol}, ${titleCol}, ${messageCol}, ${isReadCol}, created_at
+       FROM notifications
+       WHERE ${userCol}=?
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [customerId]
+    );
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    logErr('CUSTOMER GET /notifications', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// PUT /api/customer/notifications/read-all
+// ─────────────────────────────────────────────────────────────────────────────
+app.put('/api/customer/notifications/read-all', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  try {
+    // Try both user_id and recipient_id
+    try {
+      await db.query(
+        `UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0`,
+        [customerId]
+      );
+    } catch (_) {
+      await db.query(
+        `UPDATE notifications SET is_read=1 WHERE recipient_id=? AND is_read=0`,
+        [customerId]
+      );
+    }
+    res.json({ success: true });
+  } catch (err) {
+    logErr('CUSTOMER PUT /notifications/read-all', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// PUT /api/customer/notifications/:id/read
+// ─────────────────────────────────────────────────────────────────────────────
+app.put('/api/customer/notifications/:id/read', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  const notifId = parseInt(req.params.id);
+  try {
+    try {
+      await db.query(
+        `UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?`,
+        [notifId, customerId]
+      );
+    } catch (_) {
+      await db.query(
+        `UPDATE notifications SET is_read=1 WHERE id=? AND recipient_id=?`,
+        [notifId, customerId]
+      );
+    }
+    res.json({ success: true });
+  } catch (err) {
+    logErr('CUSTOMER PUT /notifications/:id/read', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/profile  —  Screen 59
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/profile', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  log('CUSTOMER GET /profile - customerId:', customerId);
+  try {
+    const [[user]] = await db.query(
+      `SELECT full_name AS fullName, unique_id AS uniqueId,
+              phone, nickname, created_at AS createdAt
+       FROM users WHERE id=?`,
+      [customerId]
+    );
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+ 
+    // Check vendor status via vendors table
+    let isVendor = false;
+    try {
+      const [[v]] = await db.query(
+        `SELECT id FROM vendors WHERE user_id=? LIMIT 1`, [customerId]
+      );
+      isVendor = !!v;
+    } catch (_) {}
+ 
+    res.json({ success: true, data: { ...user, isVendor } });
+  } catch (err) {
+    logErr('CUSTOMER GET /profile', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// PUT /api/customer/profile
+// ─────────────────────────────────────────────────────────────────────────────
+app.put('/api/customer/profile', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  const { fullName, nickname } = req.body;
+  try {
+    const updates = [];
+    const params = [];
+    if (fullName) { updates.push('full_name=?'); params.push(fullName); }
+    if (nickname !== undefined) { updates.push('nickname=?'); params.push(nickname); }
+    if (!updates.length)
+      return res.status(400).json({ success: false, message: 'Nothing to update' });
+    params.push(customerId);
+    await db.query(`UPDATE users SET ${updates.join(',')} WHERE id=?`, params);
+    res.json({ success: true });
+  } catch (err) {
+    logErr('CUSTOMER PUT /profile', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// PUT /api/customer/change-password  —  Screen 59
+// ─────────────────────────────────────────────────────────────────────────────
+app.put('/api/customer/change-password', verifyToken, isCustomer, async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  const customerId = req.user.id;
+  log('CUSTOMER PUT /change-password - customerId:', customerId);
+  if (!currentPassword || !newPassword)
+    return res.status(400).json({ success: false, message: 'Both passwords required' });
+  if (newPassword.length < 6)
+    return res.status(400).json({ success: false, message: 'New password must be at least 6 characters' });
+  try {
+    const [[user]] = await db.query(`SELECT password FROM users WHERE id=?`, [customerId]);
+    const match = await bcrypt.compare(currentPassword, user.password);
+    if (!match)
+      return res.status(401).json({ success: false, message: 'Current password is incorrect' });
+    const hashed = await bcrypt.hash(newPassword, 10);
+    await db.query(`UPDATE users SET password=? WHERE id=?`, [hashed, customerId]);
+    log('CUSTOMER PUT /change-password SUCCESS - customerId:', customerId);
+    res.json({ success: true });
+  } catch (err) {
+    logErr('CUSTOMER PUT /change-password', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+ 
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/customer/summary
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/customer/summary', verifyToken, isCustomer, async (req, res) => {
+  const customerId = req.user.id;
+  try {
+    const [[bal]] = await db.query(
+      `SELECT COALESCE(SUM(balance_due), 0) AS outstandingBalance FROM transactions
+       WHERE customer_id=? AND type='credit' AND status != 'paid'`,
+      [customerId]
+    );
+    let overdueCount = 0;
+    try {
+      const [[counts]] = await db.query(
+        `SELECT COUNT(*) AS overdueCount FROM transactions
+         WHERE customer_id=? AND type='credit'
+               AND status != 'paid' AND due_date < CURDATE()`,
+        [customerId]
+      );
+      overdueCount = counts.overdueCount;
+    } catch (_) {}
+ 
+    res.json({
+      success: true,
+      data: {
+        outstandingBalance: parseFloat(bal.outstandingBalance).toFixed(2),
+        overdueCount,
+      },
+    });
+  } catch (err) {
+    logErr('CUSTOMER GET /summary', err);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });

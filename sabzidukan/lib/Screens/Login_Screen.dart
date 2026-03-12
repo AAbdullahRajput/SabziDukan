@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:sabzidukan/Screens/Customer_Screen/Customer_Dashboard_Screen.dart';
 import 'package:sabzidukan/Screens/Manager_Screens/Manager_Screens.dart';
 import 'register_screen.dart';
 import '../services/api_service.dart';
@@ -130,12 +131,12 @@ class _LoginScreenState extends State<LoginScreen>
               destination = const ManagerDashboardScreen(); // build later
               break;
             case 'employee':
-              destination = const OwnerDashboardScreen(); // build later
+              destination = const ManagerDashboardScreen(); // build later
               break;
             case 'customer':
             case 'vendor':
             case 'customer_vendor':
-              destination = const OwnerDashboardScreen(); // build later
+              destination = const CustomerDashboardScreen(); // build later
               break;
             default:
               destination = const LoginScreen();

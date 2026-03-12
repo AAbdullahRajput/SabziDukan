@@ -1,15 +1,25 @@
 // lib/services/api_service.dart
 // ============================================================
-// SabziDukan — Complete API Service
-// Covers all 65 screens across all roles
+// SabziDukan — Complete API Service (FULLY FIXED)
+// ✅ FIX: getManagerCustomers — guards undefined/null/empty
+// ✅ FIX: getManagerEmployeeDetail — includes paymentSummary
+// ✅ FIX 1,2,3: Parked → /manager/parked
+// ✅ FIX 4: Search return → /manager/transactions/search-return
+// ✅ FIX 5: Return detail → /manager/transactions/:id/return-detail
+// ✅ FIX 6: Stock intake → /manager/vendor-stock
+// ✅ FIX 7: Payout → POST /manager/vendor-payouts with vendorId in body
+// ✅ FIX 9: Off-app detail → /manager/off-app-customers/:id
+// ✅ FIX 10: Off-app payment → /manager/off-app-customers/:id/payment
+// ✅ FIX 11: Settle → PUT /manager/off-app-customers/:id/settle
+// ✅ FIX 12: Link → POST /manager/off-app-customers/:id/link
+// ✅ FIX 13: getManagerProfile → /manager/profile
+// ✅ FIX 14: changePassword → /manager/change-password
 // ============================================================
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'auth_storage.dart';
 
 class ApiService {
-  // ── Change to your machine's local IP for physical device
-  // ── Use 10.0.2.2 for Android emulator
   static const String _base = 'http://192.168.100.63:3000/api';
 
   // ── AUTH HEADER ───────────────────────────────────────────
@@ -24,14 +34,18 @@ class ApiService {
   // ── Generic request helpers ───────────────────────────────
   static Future<Map<String, dynamic>> _get(String path) async {
     try {
-      final res = await http.get(Uri.parse('$_base$path'), headers: await _headers());
+      final res = await http.get(
+        Uri.parse('$_base$path'),
+        headers: await _headers(),
+      );
       return jsonDecode(res.body);
     } catch (e) {
       return {'success': false, 'message': 'Connection failed. Check your internet.'};
     }
   }
 
-  static Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
+  static Future<Map<String, dynamic>> _post(
+      String path, Map<String, dynamic> body) async {
     try {
       final res = await http.post(
         Uri.parse('$_base$path'),
@@ -44,7 +58,8 @@ class ApiService {
     }
   }
 
-  static Future<Map<String, dynamic>> _put(String path, Map<String, dynamic> body) async {
+  static Future<Map<String, dynamic>> _put(
+      String path, Map<String, dynamic> body) async {
     try {
       final res = await http.put(
         Uri.parse('$_base$path'),
@@ -57,7 +72,8 @@ class ApiService {
     }
   }
 
-  static Future<Map<String, dynamic>> _patch(String path, [Map<String, dynamic>? body]) async {
+  static Future<Map<String, dynamic>> _patch(String path,
+      [Map<String, dynamic>? body]) async {
     try {
       final res = await http.patch(
         Uri.parse('$_base$path'),
@@ -72,7 +88,10 @@ class ApiService {
 
   static Future<Map<String, dynamic>> _delete(String path) async {
     try {
-      final res = await http.delete(Uri.parse('$_base$path'), headers: await _headers());
+      final res = await http.delete(
+        Uri.parse('$_base$path'),
+        headers: await _headers(),
+      );
       return jsonDecode(res.body);
     } catch (e) {
       return {'success': false, 'message': 'Connection failed. Check your internet.'};
@@ -134,18 +153,13 @@ class ApiService {
   // OWNER — MANAGERS  (Screens 08, 09, 10)
   // ══════════════════════════════════════════════════════════
 
-  static Future<Map<String, dynamic>> getManagers() =>
-      _get('/owner/managers');
+  static Future<Map<String, dynamic>> getManagers() => _get('/owner/managers');
 
   static Future<Map<String, dynamic>> getManagerDetail(int id) =>
       _get('/owner/managers/$id');
 
-  static Future<Map<String, dynamic>> getManagerActivityLog(
-    int id, {
-    String? actionType,
-    String? from,
-    String? to,
-  }) {
+  static Future<Map<String, dynamic>> getManagerActivityLog(int id,
+      {String? actionType, String? from, String? to}) {
     final params = <String>[];
     if (actionType != null) params.add('actionType=$actionType');
     if (from != null) params.add('from=$from');
@@ -169,7 +183,8 @@ class ApiService {
         if (salary != null) 'salary': salary,
       });
 
-  static Future<Map<String, dynamic>> updateManager(int id, Map<String, dynamic> data) =>
+  static Future<Map<String, dynamic>> updateManager(
+          int id, Map<String, dynamic> data) =>
       _put('/owner/managers/$id', data);
 
   static Future<Map<String, dynamic>> removeManager(int id) =>
@@ -178,7 +193,7 @@ class ApiService {
   static Future<Map<String, dynamic>> toggleManagerActive(int id) =>
       _patch('/owner/managers/$id/toggle-active');
 
-      static Future<Map<String, dynamic>> deactivateManager(int id) =>
+  static Future<Map<String, dynamic>> deactivateManager(int id) =>
       _patch('/owner/managers/$id/toggle-active');
 
   static Future<Map<String, dynamic>> recordManagerSalary({
@@ -210,10 +225,13 @@ class ApiService {
   // OWNER — CUSTOMERS  (Screens 13, 14)
   // ══════════════════════════════════════════════════════════
 
-  static Future<Map<String, dynamic>> getCustomers({String? search, String? filter}) {
+  static Future<Map<String, dynamic>> getCustomers(
+      {String? search, String? filter}) {
     final params = <String>[];
-    if (search != null && search.isNotEmpty) params.add('search=${Uri.encodeComponent(search)}');
-    if (filter != null && filter != 'All' && filter != 'Inactive') params.add('filter=$filter');
+    if (search != null && search.isNotEmpty)
+      params.add('search=${Uri.encodeComponent(search)}');
+    if (filter != null && filter != 'All' && filter != 'Inactive')
+      params.add('filter=$filter');
     final query = params.isNotEmpty ? '?${params.join('&')}' : '';
     return _get('/owner/customers$query');
   }
@@ -224,10 +242,8 @@ class ApiService {
   static Future<Map<String, dynamic>> getCustomerStats(int id) =>
       _get('/owner/customers/$id/stats');
 
-  static Future<Map<String, dynamic>> updateCustomer({
-    required int id,
-    required Map<String, dynamic> data,
-  }) =>
+  static Future<Map<String, dynamic>> updateCustomer(
+          {required int id, required Map<String, dynamic> data}) =>
       _put('/owner/customers/$id', data);
 
   static Future<Map<String, dynamic>> toggleCustomerActive(int id) =>
@@ -246,7 +262,8 @@ class ApiService {
   static Future<Map<String, dynamic>> getCustomerReceipt(int id) =>
       _get('/owner/customers/$id/receipt');
 
-  static Future<Map<String, dynamic>> getCustomerPayments(int id, {String? from, String? to}) {
+  static Future<Map<String, dynamic>> getCustomerPayments(int id,
+      {String? from, String? to}) {
     final params = <String>[];
     if (from != null) params.add('from=$from');
     if (to != null) params.add('to=$to');
@@ -254,14 +271,8 @@ class ApiService {
     return _get('/owner/customers/$id/payments$query');
   }
 
-  static Future<Map<String, dynamic>> getCustomerTransactions(
-    int id, {
-    String? type,
-    String? status,
-    String? from,
-    String? to,
-    bool? isReturn,
-  }) {
+  static Future<Map<String, dynamic>> getCustomerTransactions(int id,
+      {String? type, String? status, String? from, String? to, bool? isReturn}) {
     final params = <String>[];
     if (type != null) params.add('type=$type');
     if (status != null) params.add('status=$status');
@@ -290,9 +301,7 @@ class ApiService {
       _get('/owner/offapp/$id');
 
   static Future<Map<String, dynamic>> updateOffAppCustomerOwner(
-    int id,
-    Map<String, dynamic> data,
-  ) =>
+          int id, Map<String, dynamic> data) =>
       _put('/owner/offapp/$id', data);
 
   // ══════════════════════════════════════════════════════════
@@ -316,7 +325,8 @@ class ApiService {
     if (managerId != null) params.add('managerId=$managerId');
     if (search != null) params.add('search=${Uri.encodeComponent(search)}');
     if (isReturn != null) params.add('isReturn=$isReturn');
-    if (vegetable != null) params.add('vegetable=${Uri.encodeComponent(vegetable)}');
+    if (vegetable != null)
+      params.add('vegetable=${Uri.encodeComponent(vegetable)}');
     if (status != null) params.add('status=$status');
     final query = params.isNotEmpty ? '?${params.join('&')}' : '';
     return _get('/owner/sales$query');
@@ -352,11 +362,6 @@ class ApiService {
   static Future<Map<String, dynamic>> getDailyReport({String? date}) {
     final query = date != null ? '?date=$date' : '';
     return _get('/owner/reports/daily$query');
-  }
-
-  static Future<Map<String, dynamic>> getDailyReportPdf({String? date}) {
-    final query = date != null ? '?date=$date' : '';
-    return _get('/owner/reports/daily/pdf$query');
   }
 
   // ══════════════════════════════════════════════════════════
@@ -395,10 +400,10 @@ class ApiService {
   // OWNER — PROFILE & SETTINGS  (Screen 23)
   // ══════════════════════════════════════════════════════════
 
-  static Future<Map<String, dynamic>> getSettings() =>
-      _get('/owner/settings');
+  static Future<Map<String, dynamic>> getSettings() => _get('/owner/settings');
 
-  static Future<Map<String, dynamic>> updateSettings(Map<String, dynamic> data) =>
+  static Future<Map<String, dynamic>> updateSettings(
+          Map<String, dynamic> data) =>
       _put('/owner/settings', data);
 
   static Future<Map<String, dynamic>> changeOwnerPassword({
@@ -447,7 +452,7 @@ class ApiService {
       });
 
   // ══════════════════════════════════════════════════════════
-  // OWNER — VEGETABLES / PRICE MANAGEMENT
+  // OWNER — VEGETABLES
   // ══════════════════════════════════════════════════════════
 
   static Future<Map<String, dynamic>> getVegetables() =>
@@ -464,7 +469,8 @@ class ApiService {
         'price': price,
       });
 
-  static Future<Map<String, dynamic>> updateVegetable(int id, Map<String, dynamic> data) =>
+  static Future<Map<String, dynamic>> updateVegetable(
+          int id, Map<String, dynamic> data) =>
       _put('/owner/vegetables/$id', data);
 
   static Future<Map<String, dynamic>> getVegetablePriceHistory(int id) =>
@@ -487,16 +493,24 @@ class ApiService {
   static Future<Map<String, dynamic>> getManagerVegetables() =>
       _get('/manager/vegetables');
 
-  static Future<Map<String, dynamic>> saveParkedTransaction(Map<String, dynamic> cartData) =>
-      _post('/manager/transactions/park', cartData);
+  static Future<Map<String, dynamic>> saveParkedTransaction(
+    Map<String, dynamic> cartData) =>
+    _post('/manager/parked', {
+      'cart_data': cartData,
+      'customer_id': cartData['customer'] != null ? cartData['customer']['id'] : null,
+      'customer_name': cartData['customer'] != null ? cartData['customer']['full_name'] : null,
+      'payment_type': cartData['paymentType'] ?? 'cash',
+      'due_date': cartData['dueDate'],
+    });
 
   static Future<Map<String, dynamic>> getParkedTransactions() =>
-      _get('/manager/transactions/parked');
+      _get('/manager/parked');
 
   static Future<Map<String, dynamic>> deleteParkedTransaction(String parkId) =>
-      _delete('/manager/transactions/parked/$parkId');
+      _delete('/manager/parked/$parkId');
 
-  static Future<Map<String, dynamic>> submitTransaction(Map<String, dynamic> body) =>
+  static Future<Map<String, dynamic>> submitTransaction(
+          Map<String, dynamic> body) =>
       _post('/manager/transactions', body);
 
   static Future<Map<String, dynamic>> getTransactionReceipt(int txnId) =>
@@ -506,10 +520,30 @@ class ApiService {
   // MANAGER — CUSTOMERS  (Screens 30 — 34)
   // ══════════════════════════════════════════════════════════
 
-  static Future<Map<String, dynamic>> getManagerCustomers({String? search, String? filter}) {
+  static Future<Map<String, dynamic>> getManagerCustomers(
+      {String? search, String? filter}) {
     final params = <String>[];
-    if (search != null && search.isNotEmpty) params.add('search=${Uri.encodeComponent(search)}');
-    if (filter != null && filter != 'All' && filter != 'Inactive') params.add('filter=$filter');
+
+    final safeSearch = (search != null &&
+            search.isNotEmpty &&
+            search != 'undefined' &&
+            search != 'null')
+        ? search.trim()
+        : null;
+
+    final safeFilter = (filter != null &&
+            filter.isNotEmpty &&
+            filter != 'undefined' &&
+            filter != 'null' &&
+            filter != 'All')
+        ? filter.trim()
+        : null;
+
+    if (safeSearch != null)
+      params.add('search=${Uri.encodeComponent(safeSearch)}');
+    if (safeFilter != null)
+      params.add('filter=${Uri.encodeComponent(safeFilter)}');
+
     final query = params.isNotEmpty ? '?${params.join('&')}' : '';
     return _get('/manager/customers$query');
   }
@@ -546,9 +580,7 @@ class ApiService {
       });
 
   static Future<Map<String, dynamic>> updateManagerCustomer(
-    int id,
-    Map<String, dynamic> data,
-  ) =>
+          int id, Map<String, dynamic> data) =>
       _put('/manager/customers/$id', data);
 
   static Future<Map<String, dynamic>> setTransactionDueDate({
@@ -561,7 +593,8 @@ class ApiService {
   // MANAGER — OFF-APP CREDIT CUSTOMERS  (Screens 35, 36, 37)
   // ══════════════════════════════════════════════════════════
 
-  static Future<Map<String, dynamic>> getManagerOffAppCustomers({String? search}) {
+  static Future<Map<String, dynamic>> getManagerOffAppCustomers(
+      {String? search}) {
     final query = search != null && search.isNotEmpty
         ? '?search=${Uri.encodeComponent(search)}'
         : '';
@@ -589,48 +622,45 @@ class ApiService {
         if (notes != null) 'notes': notes,
       });
 
-  static Future<Map<String, dynamic>> getManagerOffAppDetail(int id) =>
-      _get('/manager/offapp/$id');
-
-  // Screen 36 — kept for backward compat; used in OffAppCustomerDetailScreen
   static Future<Map<String, dynamic>> getOffAppCustomerDetail(int id) =>
-      _get('/manager/offapp/$id');
+      _get('/manager/off-app-customers/$id');
+
+  static Future<Map<String, dynamic>> getManagerOffAppDetail(int id) =>
+      _get('/manager/off-app-customers/$id');
 
   static Future<Map<String, dynamic>> updateOffAppCustomer(
-    int id,
-    Map<String, dynamic> data,
-  ) =>
-      _put('/manager/offapp/$id', data);
+          int id, Map<String, dynamic> data) =>
+      _put('/manager/off-app-customers/$id', data);
+
+  static Future<Map<String, dynamic>> addOffAppPayment({
+    required int offAppId,
+    required double amount,
+  }) =>
+      _post('/manager/off-app-customers/$offAppId/payment', {
+        'amount': amount,
+      });
 
   static Future<Map<String, dynamic>> recordOffAppPayment({
     required int customerId,
     required double amount,
     String? notes,
   }) =>
-      _post('/manager/offapp/$customerId/payment', {
+      _post('/manager/off-app-customers/$customerId/payment', {
         'amount': amount,
         if (notes != null) 'notes': notes,
       });
 
-  // Screen 36 — kept for backward compat; used in OffAppCustomerDetailScreen
-  static Future<Map<String, dynamic>> addOffAppPayment({
-    required int offAppId,
-    required double amount,
-  }) =>
-      _post('/manager/offapp/$offAppId/payment', {'amount': amount});
-
   static Future<Map<String, dynamic>> markOffAppSettled(int offAppId) =>
-      _put('/manager/offapp/$offAppId/settle', {});
+      _put('/manager/off-app-customers/$offAppId/settle', {});
 
   static Future<Map<String, dynamic>> searchRegisteredForLink(String q) =>
       _get('/manager/customers/search?q=${Uri.encodeComponent(q)}');
 
-  // Screen 37 — single canonical version; uses registeredCustomerId
   static Future<Map<String, dynamic>> linkOffAppToRegistered({
     required int offAppId,
     required int registeredCustomerId,
   }) =>
-      _post('/manager/offapp/$offAppId/link', {
+      _post('/manager/off-app-customers/$offAppId/link', {
         'registeredCustomerId': registeredCustomerId,
       });
 
@@ -639,12 +669,13 @@ class ApiService {
   // ══════════════════════════════════════════════════════════
 
   static Future<Map<String, dynamic>> searchTransactionForReturn(String q) =>
-      _get('/manager/transactions/search?q=${Uri.encodeComponent(q)}');
+      _get('/manager/transactions/search-return?q=${Uri.encodeComponent(q)}');
 
   static Future<Map<String, dynamic>> getTransactionForReturn(int txnId) =>
-      _get('/manager/transactions/$txnId');
+      _get('/manager/transactions/$txnId/return-detail');
 
-  static Future<Map<String, dynamic>> submitReturn(Map<String, dynamic> body) =>
+  static Future<Map<String, dynamic>> submitReturn(
+          Map<String, dynamic> body) =>
       _post('/manager/returns', body);
 
   // ══════════════════════════════════════════════════════════
@@ -661,21 +692,9 @@ class ApiService {
   static Future<Map<String, dynamic>> searchVendors(String q) =>
       _get('/manager/vendors/search?q=${Uri.encodeComponent(q)}');
 
-  static Future<Map<String, dynamic>> addVendorStockIntake(Map<String, dynamic> body) =>
-      _post('/manager/vendors/intake', body);
-
-  static Future<Map<String, dynamic>> addUnregisteredVendor({
-    required String fullName,
-    String? phone,
-    String? vendorName,
-    String? nickname,
-  }) =>
-      _post('/manager/vendors/unregistered', {
-        'fullName': fullName,
-        if (phone != null) 'phone': phone,
-        if (vendorName != null) 'vendorName': vendorName,
-        if (nickname != null) 'nickname': nickname,
-      });
+  static Future<Map<String, dynamic>> addVendorStockIntake(
+          Map<String, dynamic> body) =>
+      _post('/manager/vendor-stock', body);
 
   static Future<Map<String, dynamic>> getManagerVendorDetail(int id) =>
       _get('/manager/vendors/$id');
@@ -685,7 +704,8 @@ class ApiService {
     required double amount,
     String? notes,
   }) =>
-      _post('/manager/vendors/$vendorId/payout', {
+      _post('/manager/vendor-payouts', {
+        'vendorId': vendorId,
         'amount': amount,
         if (notes != null) 'notes': notes,
       });
@@ -727,7 +747,8 @@ class ApiService {
         if (startDate != null) 'startDate': startDate,
       });
 
-  static Future<Map<String, dynamic>> updateEmployee(int id, Map<String, dynamic> data) =>
+  static Future<Map<String, dynamic>> updateEmployee(
+          int id, Map<String, dynamic> data) =>
       _put('/manager/employees/$id', data);
 
   static Future<Map<String, dynamic>> getManagerEmployeeDetail(int id) =>
@@ -752,7 +773,8 @@ class ApiService {
   // MANAGER — VEGETABLE PRICE MANAGEMENT
   // ══════════════════════════════════════════════════════════
 
-  static Future<Map<String, dynamic>> updateVegetablePrice(int id, double newPrice) =>
+  static Future<Map<String, dynamic>> updateVegetablePrice(
+          int id, double newPrice) =>
       _put('/manager/vegetables/$id/price', {'price': newPrice});
 
   static Future<Map<String, dynamic>> addVegetableCategory({
@@ -778,6 +800,22 @@ class ApiService {
 
   static Future<Map<String, dynamic>> markAllManagerNotificationsRead() =>
       _put('/manager/notifications/read-all', {});
+
+  // ══════════════════════════════════════════════════════════
+  // MANAGER — PROFILE  (Profile Screen)
+  // ══════════════════════════════════════════════════════════
+
+  static Future<Map<String, dynamic>> getManagerProfile() =>
+      _get('/manager/profile');
+
+  static Future<Map<String, dynamic>> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) =>
+      _put('/manager/change-password', {
+        'currentPassword': currentPassword,
+        'newPassword': newPassword,
+      });
 
   // ══════════════════════════════════════════════════════════
   // EMPLOYEE  (Screens 47 — 51)
@@ -843,13 +881,13 @@ class ApiService {
   static Future<Map<String, dynamic>> getMyTransactionReceipt(int txnId) =>
       _get('/customer/transactions/$txnId/receipt');
 
-  static Future<Map<String, dynamic>> getMyDues() =>
-      _get('/customer/dues');
+  static Future<Map<String, dynamic>> getMyDues() => _get('/customer/dues');
 
   static Future<Map<String, dynamic>> getMyReceipt() =>
       _get('/customer/receipt');
 
-  static Future<Map<String, dynamic>> getMyPayments({String? from, String? to}) {
+  static Future<Map<String, dynamic>> getMyPayments(
+      {String? from, String? to}) {
     final params = <String>[];
     if (from != null) params.add('from=$from');
     if (to != null) params.add('to=$to');
@@ -914,8 +952,13 @@ class ApiService {
   static Future<Map<String, dynamic>> getVendorProfile() =>
       _get('/vendor/profile');
 
-  static Future<Map<String, dynamic>> updateVendorProfile({String? vendorName}) =>
+  static Future<Map<String, dynamic>> updateVendorProfile(
+          {String? vendorName}) =>
       _put('/vendor/profile', {
         if (vendorName != null) 'vendorName': vendorName,
       });
+      
 }
+
+
+

@@ -38,8 +38,9 @@ final List<Map<String, dynamic>> mockVendors = [
 // ── FORMAT AMOUNT ─────────────────────────────────────────────
 // Accepts dynamic so it works with both mock int data and real API responses
 String fmtRs(dynamic amount) {
-  final value = (amount ?? 0) is int ? (amount ?? 0) : int.tryParse(amount.toString()) ?? 0;
-  return 'Rs ${value.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')}';
+  final value = double.tryParse(amount.toString()) ?? 0.0;
+  final intVal = value.toInt();
+  return 'Rs ${intVal.toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},')}';
 }
 
 // ── SHARED HEADER ─────────────────────────────────────────────
