@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:sabzidukan/Screens/Customer_Screen/Customer_Dashboard_Screen.dart';
+import 'package:sabzidukan/Screens/Manager_Screens/Manager_Screens.dart';
 import 'login_screen.dart';
 import 'Owner/Owner_Dashboard_Screen.dart' hide ApiService;
 import '../services/auth_storage.dart';
@@ -143,15 +145,12 @@ class _SplashScreenState extends State<SplashScreen>
           destination = const OwnerDashboardScreen();
           break;
         case 'manager':
-          destination = const OwnerDashboardScreen(); // replace when built
-          break;
-        case 'employee':
-          destination = const OwnerDashboardScreen(); // replace when built
+          destination = const ManagerDashboardScreen(); // replace when built
           break;
         case 'customer':
         case 'vendor':
         case 'customer_vendor':
-          destination = const OwnerDashboardScreen(); // replace when built
+          destination = const CustomerDashboardScreen(); // replace when built
           break;
         default:
           destination = const LoginScreen();

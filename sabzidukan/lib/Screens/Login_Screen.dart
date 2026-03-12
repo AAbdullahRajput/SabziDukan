@@ -6,9 +6,6 @@ import '../services/api_service.dart';
 import '../services/auth_storage.dart';
 import 'forgot_password_screen.dart';
 import 'Owner/Owner_Dashboard_Screen.dart' hide ApiService, AuthStorage;
-void main() {
-  runApp(const SabziDukanApp());
-}
 
 class SabziDukanApp extends StatelessWidget {
   const SabziDukanApp({super.key});
@@ -128,9 +125,6 @@ class _LoginScreenState extends State<LoginScreen>
               destination = const OwnerDashboardScreen();
               break;
             case 'manager':
-              destination = const ManagerDashboardScreen(); // build later
-              break;
-            case 'employee':
               destination = const ManagerDashboardScreen(); // build later
               break;
             case 'customer':

@@ -2530,6 +2530,40 @@ app.get('/api/manager/vegetables', verifyToken, isManager, async (req, res) => {
 });
 
 // ============================================================
+// [MANAGER] PROFILE  —  Screen (Profile)
+// ============================================================
+app.get('/api/manager/profile', verifyToken, isManager, async (req, res) => {
+  try {
+    const [[profile]] = await db.query(
+      `SELECT id, unique_id, full_name, phone, nickname, created_at FROM users WHERE id = ?`,
+      [req.user.id]
+    );
+    res.json({ success: true, data: profile });
+  } catch (err) {
+    logErr('MANAGER /profile', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+app.put('/api/manager/change-password', verifyToken, isManager, async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+  if (!currentPassword || !newPassword)
+    return res.status(400).json({ success: false, message: 'Both passwords required' });
+  try {
+    const [[user]] = await db.query(`SELECT password FROM users WHERE id = ?`, [req.user.id]);
+    const match = await bcrypt.compare(currentPassword, user.password);
+    if (!match)
+      return res.status(401).json({ success: false, message: 'Current password incorrect' });
+    const hashed = await bcrypt.hash(newPassword, 10);
+    await db.query(`UPDATE users SET password = ? WHERE id = ?`, [hashed, req.user.id]);
+    res.json({ success: true, message: 'Password changed' });
+  } catch (err) {
+    logErr('MANAGER /change-password', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ============================================================
 // [MANAGER] SUBMIT TRANSACTION  —  Screen 26
 // ENDPOINT: POST /api/manager/transactions
 // Body: { customerId?, items:[{vegetableId, qty, pricePerKg}], type, dueDate? }
@@ -2553,38 +2587,28 @@ app.post('/api/manager/transactions', verifyToken, isManager, async (req, res) =
     const enrichedItems = [];
 
     for (const item of items) {
-      const [[veg]] = await conn.query(`SELECT id, name, current_price FROM vegetables WHERE id = ?`, [item.vegetableId]);
-      if (!veg) throw new Error(`Vegetable ${item.vegetableId} not found`);
+  const itemName   = item.itemName || item.vegetableName || 'Item';
+  const pricePerKg = parseFloat(item.pricePerKg) || 0;
+  const qty        = parseFloat(item.qty);
+  const lineTotal  = parseFloat((qty * pricePerKg).toFixed(2));
+  totalAmount     += lineTotal;
 
-      const pricePerKg = parseFloat(item.pricePerKg) || parseFloat(veg.current_price);
-      const qty        = parseFloat(item.qty);
-      const lineTotal  = parseFloat((qty * pricePerKg).toFixed(2));
-      totalAmount     += lineTotal;
+  // vendor is passed directly from Flutter (_CartItem has vendor map)
+  const vendorId   = item.vendorId   || null;
+  const vendorName = item.vendorName || null;
+  let commissionAmt = 0, vendorNet = 0;
 
-      const [[vendorStock]] = await conn.query(`
-        SELECT vs.id, vs.vendor_id, u.full_name AS vendor_name, vs.remaining_kg
-        FROM vendor_stock vs
-        JOIN users u ON u.id = vs.vendor_id
-        WHERE vs.vegetable_id = ? AND vs.status = 'active' AND vs.remaining_kg >= ?
-        ORDER BY vs.intake_date ASC LIMIT 1
-      `, [item.vegetableId, qty]);
+  if (vendorId) {
+    commissionAmt = parseFloat((lineTotal * commissionRate / 100).toFixed(2));
+    vendorNet     = parseFloat((lineTotal - commissionAmt).toFixed(2));
+  }
 
-      let commissionAmt = 0, vendorNet = 0, vendorId = null, vendorName = null;
-      if (vendorStock) {
-        vendorId      = vendorStock.vendor_id;
-        vendorName    = vendorStock.vendor_name;
-        commissionAmt = parseFloat((lineTotal * commissionRate / 100).toFixed(2));
-        vendorNet     = parseFloat((lineTotal - commissionAmt).toFixed(2));
-        await conn.query(`UPDATE vendor_stock SET sold_kg = sold_kg + ? WHERE id = ?`, [qty, vendorStock.id]);
-        log('MANAGER transaction - vendor stock deducted vendorId:', vendorId, '| qty:', qty);
-      }
-
-      enrichedItems.push({
-        vegetableId: veg.id, vegetableName: veg.name,
-        qty, pricePerKg, lineTotal,
-        vendorId, vendorName, commissionRate, commissionAmt, vendorNet,
-      });
-    }
+  enrichedItems.push({
+    vegetableId: null, vegetableName: itemName,
+    qty, pricePerKg, lineTotal,
+    vendorId, vendorName, commissionRate, commissionAmt, vendorNet,
+  });
+}
 
     const txnRef  = await generateTxnRef();
     const status  = type === 'cash' ? 'paid' : 'unpaid';
@@ -2789,6 +2813,39 @@ app.get('/api/manager/customers', verifyToken, isManager, async (req, res) => {
     res.json({ success: true, data: rows });
   } catch (err) {
     logErr('MANAGER /customers', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ============================================================
+// [MANAGER] WALK-IN SALES LIST
+// ENDPOINT: GET /api/manager/walkin-sales
+// ============================================================
+app.get('/api/manager/walkin-sales', verifyToken, isManager, async (req, res) => {
+  const search = req.query.search || null;
+  log('MANAGER /walkin-sales - managerId:', req.user.id);
+  try {
+    let where = `t.customer_id IS NULL AND t.off_app_customer_id IS NULL AND t.is_return = 0`;
+    const params = [];
+    if (search) {
+      where += ` AND t.txn_ref LIKE ?`;
+      params.push(`%${search}%`);
+    }
+    const [rows] = await db.query(`
+      SELECT
+        t.id, t.txn_ref, t.total_amount, t.type, t.status, t.created_at,
+        GROUP_CONCAT(ti.vegetable_name, ' (', ti.quantity_kg, 'kg)' SEPARATOR ', ') AS itemsSummary
+      FROM transactions t
+      LEFT JOIN transaction_items ti ON ti.transaction_id = t.id
+      WHERE ${where}
+      GROUP BY t.id
+      ORDER BY t.created_at DESC
+      LIMIT 100
+    `, params);
+    console.log('[DEBUG] walkin-sales rows:', JSON.stringify(rows.slice(0, 2)));
+res.json({ success: true, data: rows });
+  } catch (err) {
+    logErr('MANAGER /walkin-sales', err);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
@@ -3325,16 +3382,31 @@ app.get('/api/manager/vendors', verifyToken, isManager, async (req, res) => {
   log('MANAGER /vendors - managerId:', req.user.id);
   try {
     const [rows] = await db.query(`
-      SELECT u.id, u.unique_id, u.full_name, u.vendor_name, u.phone,
-             COALESCE(SUM(vs.quantity_kg), 0)  AS totalBrought,
-             COALESCE(SUM(vs.sold_kg), 0)      AS totalSold,
-             COALESCE(SUM(vs.remaining_kg), 0) AS totalRemaining,
-             COALESCE(SUM(vp.amount_paid), 0)  AS totalPayout
+      SELECT 
+        u.id, u.unique_id, u.full_name, u.vendor_name, u.phone,
+        COALESCE(SUM(vs.quantity_kg), 0)   AS totalBrought,
+        COALESCE(SUM(vs.sold_kg), 0)       AS totalSold,
+        COALESCE(SUM(vs.remaining_kg), 0)  AS totalRemaining,
+        COALESCE(SUM(vp.amount_paid), 0)   AS totalPayout,
+        COALESCE(ti_totals.totalGross, 0)      AS totalGross,
+        COALESCE(ti_totals.totalCommission, 0) AS totalCommission,
+        COALESCE(ti_totals.totalNetEarned, 0)  AS totalNetEarned
       FROM users u
       LEFT JOIN vendor_stock vs ON vs.vendor_id = u.id
       LEFT JOIN vendor_payouts vp ON vp.vendor_id = u.id
-      WHERE u.role IN ('vendor','customer_vendor')
-      GROUP BY u.id ORDER BY u.full_name
+      LEFT JOIN (
+        SELECT 
+          vendor_id,
+          SUM(line_total)     AS totalGross,
+          SUM(commission_amt) AS totalCommission,
+          SUM(vendor_net)     AS totalNetEarned
+        FROM transaction_items
+        WHERE vendor_id IS NOT NULL
+        GROUP BY vendor_id
+      ) ti_totals ON ti_totals.vendor_id = u.id
+      WHERE u.role IN ('vendor', 'customer_vendor')
+      GROUP BY u.id
+      ORDER BY u.full_name
     `);
     res.json({ success: true, data: rows });
   } catch (err) {
@@ -3404,20 +3476,40 @@ app.get('/api/manager/vendors/:id', verifyToken, isManager, async (req, res) => 
   log('MANAGER /vendors/:id - vendorId:', req.params.id);
   try {
     const [[vendor]] = await db.query(
-      `SELECT id, unique_id, full_name, vendor_name, phone FROM users WHERE id=?`, [req.params.id]
+      `SELECT id, unique_id, full_name, vendor_name, phone FROM users WHERE id = ?`,
+      [req.params.id]
     );
     if (!vendor) return res.status(404).json({ success: false, message: 'Vendor not found' });
 
     const [stockHistory] = await db.query(`
       SELECT vs.*, v.name AS vegetable_name
-      FROM vendor_stock vs JOIN vegetables v ON v.id=vs.vegetable_id
-      WHERE vs.vendor_id=? ORDER BY vs.intake_date DESC
+      FROM vendor_stock vs
+      LEFT JOIN vegetables v ON v.id = vs.vegetable_id
+      WHERE vs.vendor_id = ?
+      ORDER BY vs.intake_date DESC
+    `, [req.params.id]);
+
+    // ✅ Sales made where this vendor supplied the items
+    const [salesHistory] = await db.query(`
+      SELECT 
+        ti.id, ti.vegetable_name AS itemName, ti.quantity_kg, ti.price_per_kg,
+        ti.line_total, ti.commission_amt, ti.vendor_net,
+        t.txn_ref, t.created_at,
+        u.full_name AS customerName
+      FROM transaction_items ti
+      JOIN transactions t ON t.id = ti.transaction_id
+      LEFT JOIN users u ON u.id = t.customer_id
+      WHERE ti.vendor_id = ?
+      ORDER BY t.created_at DESC
+      LIMIT 50
     `, [req.params.id]);
 
     const [payoutHistory] = await db.query(`
       SELECT vp.*, u.full_name AS paidByName
-      FROM vendor_payouts vp JOIN users u ON u.id=vp.paid_by
-      WHERE vp.vendor_id=? ORDER BY vp.paid_at DESC
+      FROM vendor_payouts vp
+      JOIN users u ON u.id = vp.paid_by
+      WHERE vp.vendor_id = ?
+      ORDER BY vp.paid_at DESC
     `, [req.params.id]);
 
     const [[summary]] = await db.query(`
@@ -3425,19 +3517,25 @@ app.get('/api/manager/vendors/:id', verifyToken, isManager, async (req, res) => 
         COALESCE(SUM(quantity_kg), 0)  AS totalBrought,
         COALESCE(SUM(sold_kg), 0)      AS totalSold,
         COALESCE(SUM(remaining_kg), 0) AS totalRemaining
-      FROM vendor_stock WHERE vendor_id=?
+      FROM vendor_stock WHERE vendor_id = ?
     `, [req.params.id]);
 
     const [[financials]] = await db.query(`
       SELECT
-        COALESCE(SUM(ti.line_total), 0)     AS totalGross,
-        COALESCE(SUM(ti.commission_amt), 0) AS totalCommission,
-        COALESCE(SUM(ti.vendor_net), 0)     AS totalNetEarned,
-        COALESCE((SELECT SUM(amount_paid) FROM vendor_payouts WHERE vendor_id=?), 0) AS totalPaidOut
-      FROM transaction_items ti WHERE ti.vendor_id=?
+        COALESCE(SUM(ti.line_total), 0)      AS totalGross,
+        COALESCE(SUM(ti.commission_amt), 0)  AS totalCommission,
+        COALESCE(SUM(ti.vendor_net), 0)      AS totalNetEarned,
+        COALESCE(
+          (SELECT SUM(amount_paid) FROM vendor_payouts WHERE vendor_id = ?), 0
+        ) AS totalPaidOut
+      FROM transaction_items ti
+      WHERE ti.vendor_id = ?
     `, [req.params.id, req.params.id]);
 
-    res.json({ success: true, data: { vendor, stockHistory, payoutHistory, summary, financials } });
+    res.json({
+      success: true,
+      data: { vendor, stockHistory, salesHistory, payoutHistory, summary, financials }
+    });
   } catch (err) {
     logErr('MANAGER /vendors/:id', err);
     res.status(500).json({ success: false, message: 'Server error' });
@@ -3463,12 +3561,11 @@ app.post('/api/manager/vendor-payouts', verifyToken, isManager, async (req, res)
     `, [vendorId, vendorId]);
 
     const [[commRow]] = await conn.query(`SELECT commission_rate FROM shop_settings WHERE id=1`);
-    const commRate   = parseFloat(commRow?.commission_rate || 0);
     const grossPay   = parseFloat(amount);
-    const commAmt    = parseFloat((grossPay * commRate / 100).toFixed(2));
-    const netPay     = parseFloat((grossPay - commAmt).toFixed(2));
-    const balBefore  = parseFloat((fin.totalNetEarned - fin.totalPaidOut).toFixed(2));
-    const balAfter   = parseFloat((balBefore - netPay).toFixed(2));
+const netPay     = grossPay;   // commission already deducted at sale time
+const commAmt    = 0;
+const balBefore  = parseFloat((fin.totalNetEarned - fin.totalPaidOut).toFixed(2));
+const balAfter   = parseFloat((balBefore - netPay).toFixed(2));
 
     await conn.query(`
       INSERT INTO vendor_payouts
@@ -4624,20 +4721,14 @@ app.get('/api/customer/profile', verifyToken, isCustomer, async (req, res) => {
   try {
     const [[user]] = await db.query(
       `SELECT full_name AS fullName, unique_id AS uniqueId,
-              phone, nickname, created_at AS createdAt
-       FROM users WHERE id=?`,
+        phone, nickname, created_at AS createdAt, role
+ FROM users WHERE id = ?`,
       [customerId]
     );
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
  
     // Check vendor status via vendors table
-    let isVendor = false;
-    try {
-      const [[v]] = await db.query(
-        `SELECT id FROM vendors WHERE user_id=? LIMIT 1`, [customerId]
-      );
-      isVendor = !!v;
-    } catch (_) {}
+    const isVendor = req.user.role === 'vendor' || req.user.role === 'customer_vendor';
  
     res.json({ success: true, data: { ...user, isVendor } });
   } catch (err) {
@@ -4730,17 +4821,475 @@ app.get('/api/customer/summary', verifyToken, isCustomer, async (req, res) => {
 });
 
 // ============================================================
+// SABZIDUKAN — VENDOR SELF-SERVICE BACKEND ENDPOINTS
+// Screens 60–65 (vendor/* routes)
+// CRITICAL FR-12: Commission NEVER returned in any response
+// Tables used: vendor_stock, vendor_payouts, transaction_items,
+//              users, payments (via vendor_payouts)
+//
+// FIXES APPLIED:
+//   1. isVendor middleware now actually verifies the user has
+//      vendor_stock records OR role='vendor' (was just next())
+//   2. All vendor routes now use isVendor middleware
+//   3. /api/vendor/profile — isAlsoCustomer now checks both
+//      transactions AND vendor_stock (more reliable dual-role check)
+//   4. /api/customer/profile — added isVendor field so
+//      customer_profile.dart can show "Switch to Vendor View"
+//   5. MOUNT ROUTERS section — added vendor route registration
+//      (was missing, causing all /api/vendor/* to 404)
+// ============================================================
+
+// ─────────────────────────────────────────────────────────────
+// isVendor MIDDLEWARE
+// Paste this near your isCustomer/isManager middleware
+// ─────────────────────────────────────────────────────────────
+const isVendor = async (req, res, next) => {
+  try {
+    // Allow if role is vendor, OR if they have any vendor_stock records
+    // (covers dual-role users who registered as customer+vendor)
+if (req.user.role === 'vendor' || req.user.role === 'customer_vendor') return next();
+    const [[check]] = await db.query(
+      `SELECT COUNT(*) AS cnt FROM vendor_stock WHERE vendor_id = ?`,
+      [req.user.id]
+    );
+    if (check.cnt > 0) return next();
+    return res.status(403).json({ success: false, message: 'Vendor access required' });
+  } catch (err) {
+    logErr('isVendor middleware', err);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/vendor/dashboard  —  Screen 60
+// Returns: vendorName, vendorId, totalRemainingKg, todaySoldKg,
+//          pendingPayout, totalReceived, activeStock[]
+// NEVER returns: commission_rate, commission_amt
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/vendor/dashboard', verifyToken, isVendor, async (req, res) => {
+  const vendorId = req.user.id;
+  log('VENDOR GET /dashboard - vendorId:', vendorId);
+  try {
+    // Vendor profile
+    const [[user]] = await db.query(
+      `SELECT full_name AS vendorName, unique_id AS vendorId FROM users WHERE id=?`,
+      [vendorId]
+    );
+
+    // Total remaining kg across all stock
+    const [[stockSummary]] = await db.query(
+      `SELECT
+         COALESCE(SUM(remaining_kg), 0) AS totalRemainingKg,
+         COALESCE(SUM(quantity_kg),  0) AS totalBroughtKg,
+         COALESCE(SUM(sold_kg),      0) AS totalSoldKg
+       FROM vendor_stock
+       WHERE vendor_id = ?`,
+      [vendorId]
+    );
+
+    // Today sold kg — from transaction_items joined to transactions
+    const [[todaySales]] = await db.query(
+      `SELECT COALESCE(SUM(ti.quantity_kg), 0) AS todaySoldKg
+       FROM transaction_items ti
+       INNER JOIN transactions t ON t.id = ti.transaction_id
+       WHERE ti.vendor_id = ? AND DATE(t.created_at) = CURDATE()`,
+      [vendorId]
+    );
+
+    // Total net earnings (vendor_net — commission already deducted, FR-12)
+    const [[earningsSummary]] = await db.query(
+      `SELECT COALESCE(SUM(vendor_net), 0) AS totalNetEarnings
+       FROM transaction_items
+       WHERE vendor_id = ?`,
+      [vendorId]
+    );
+
+    // Total received via payouts
+    const [[payoutSummary]] = await db.query(
+  `SELECT COALESCE(SUM(amount_paid), 0) AS totalReceived
+   FROM vendor_payouts
+   WHERE vendor_id = ?`,
+  [vendorId]
+);
+
+    const pendingPayout = Math.max(
+      0,
+      parseFloat(earningsSummary.totalNetEarnings) -
+        parseFloat(payoutSummary.totalReceived)
+    );
+
+    // Active stock list for dashboard widget
+    const [activeStock] = await db.query(
+      `SELECT id, vegetable_name, quantity_kg, sold_kg, remaining_kg, status, intake_date
+       FROM vendor_stock
+       WHERE vendor_id = ? AND status = 'active'
+       ORDER BY intake_date DESC`,
+      [vendorId]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        vendorName:       user.vendorName,
+        vendorId:         user.vendorId,
+        totalRemainingKg: parseFloat(stockSummary.totalRemainingKg).toFixed(2),
+        totalBroughtKg:   parseFloat(stockSummary.totalBroughtKg).toFixed(2),
+        totalSoldKg:      parseFloat(stockSummary.totalSoldKg).toFixed(2),
+        todaySoldKg:      parseFloat(todaySales.todaySoldKg).toFixed(2),
+        pendingPayout:    parseFloat(pendingPayout).toFixed(2),
+        totalReceived:    parseFloat(payoutSummary.totalReceived).toFixed(2),
+        activeStock,
+      },
+    });
+  } catch (err) {
+    logErr('VENDOR GET /dashboard', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/vendor/stock  —  Screen 61
+// Returns list of all vendor_stock entries for this vendor
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/vendor/stock', verifyToken, isVendor, async (req, res) => {
+  const vendorId = req.user.id;
+  const { status } = req.query;
+  log('VENDOR GET /stock - vendorId:', vendorId);
+
+  const conditions = [`vendor_id = ?`];
+  const params = [vendorId];
+  if (status && status !== 'all') {
+    conditions.push(`status = ?`);
+    params.push(status);
+  }
+
+  try {
+    const [rows] = await db.query(
+      `SELECT id, vegetable_name, quantity_kg, sold_kg, returned_kg,
+              remaining_kg, selling_price, status, intake_date, notes
+       FROM vendor_stock
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY intake_date DESC`,
+      params
+    );
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    logErr('VENDOR GET /stock', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/vendor/stock/:id  —  Screen 62
+// Returns deep detail: stock summary + daily sales breakdown
+// NEVER returns commission info
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/vendor/stock/:id', verifyToken, isVendor, async (req, res) => {
+  const vendorId = req.user.id;
+  const stockId = parseInt(req.params.id);
+  log('VENDOR GET /stock/:id - stockId:', stockId, 'vendorId:', vendorId);
+  try {
+    // Must belong to this vendor
+    const [[stock]] = await db.query(
+      `SELECT id, vegetable_name, quantity_kg, sold_kg, returned_kg,
+              remaining_kg, selling_price, status, intake_date, notes
+       FROM vendor_stock
+       WHERE id = ? AND vendor_id = ?`,
+      [stockId, vendorId]
+    );
+
+    if (!stock) {
+      return res.status(404).json({ success: false, message: 'Stock not found' });
+    }
+
+    // Net earnings for this stock entry (vendor_net — NO commission, FR-12)
+    const [[earns]] = await db.query(
+      `SELECT COALESCE(SUM(ti.vendor_net),   0) AS netEarnings,
+              COALESCE(SUM(ti.quantity_kg),  0) AS totalSoldKg
+       FROM transaction_items ti
+       WHERE ti.vendor_id = ? AND ti.vegetable_name = ?`,
+      [vendorId, stock.vegetable_name]
+    );
+
+    // Daily sales breakdown
+    const [dailySales] = await db.query(
+      `SELECT DATE(t.created_at)              AS sale_date,
+              COALESCE(SUM(ti.quantity_kg), 0) AS sold_kg,
+              COALESCE(SUM(ti.vendor_net),  0) AS net_amount
+       FROM transaction_items ti
+       INNER JOIN transactions t ON t.id = ti.transaction_id
+       WHERE ti.vendor_id = ? AND ti.vegetable_name = ?
+       GROUP BY DATE(t.created_at)
+       ORDER BY sale_date DESC`,
+      [vendorId, stock.vegetable_name]
+    );
+
+    // Return date if stock was returned
+    let returnDate = null;
+    if (parseFloat(stock.returned_kg) > 0) {
+      try {
+  const [[returnLog]] = await db.query(
+    `SELECT performed_at AS created_at FROM activity_log
+     WHERE action_type = 'vendor_stock_returned'
+       AND record_type = 'vendor_stock'
+       AND record_id = ?
+     ORDER BY performed_at DESC LIMIT 1`,
+    [stockId]
+  );
+  returnDate = returnLog?.created_at || null;
+} catch (_) { returnDate = null; }
+    }
+
+    res.json({
+      success: true,
+      data: {
+        ...stock,
+        netEarnings:  parseFloat(earns.netEarnings).toFixed(2),
+        totalSoldKg:  parseFloat(earns.totalSoldKg).toFixed(2),
+        dailySales,
+        return_date:  returnDate,
+      },
+    });
+  } catch (err) {
+    logErr('VENDOR GET /stock/:id', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/vendor/earnings  —  Screen 63 + 64
+// Returns: totalNetEarnings, pendingPayout, totalPaid,
+//          earningsByVegetable[], payouts[]
+// NEVER returns: commission_rate, commission_amt
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/vendor/earnings', verifyToken, isVendor, async (req, res) => {
+  const vendorId = req.user.id;
+  log('VENDOR GET /earnings - vendorId:', vendorId);
+  try {
+    // Total net earnings
+    const [[totals]] = await db.query(
+      `SELECT
+         COALESCE(SUM(vendor_net),   0) AS totalNetEarnings,
+         COALESCE(SUM(quantity_kg),  0) AS totalKgSold
+       FROM transaction_items
+       WHERE vendor_id = ?`,
+      [vendorId]
+    );
+
+    // Total received via payouts
+    const [[payoutTotals]] = await db.query(
+  `SELECT COALESCE(SUM(amount_paid), 0) AS totalPaid
+   FROM vendor_payouts
+   WHERE vendor_id = ?`,
+  [vendorId]
+);
+
+    const pendingPayout = Math.max(
+      0,
+      parseFloat(totals.totalNetEarnings) - parseFloat(payoutTotals.totalPaid)
+    );
+
+    // Per-vegetable breakdown — NO commission (FR-12)
+    const [earningsByVegetable] = await db.query(
+      `SELECT vegetable_name,
+              COALESCE(SUM(quantity_kg), 0) AS total_kg_sold,
+              COALESCE(SUM(vendor_net),  0) AS net_earnings
+       FROM transaction_items
+       WHERE vendor_id = ?
+       GROUP BY vegetable_name
+       ORDER BY net_earnings DESC`,
+      [vendorId]
+    );
+
+    // Payout history — Screen 64
+    const [payouts] = await db.query(
+  `SELECT vp.id, vp.amount_paid AS amount, vp.balance_after, vp.notes,
+          vp.paid_at AS created_at, u.full_name AS manager_name
+   FROM vendor_payouts vp
+   LEFT JOIN users u ON u.id = vp.paid_by
+   WHERE vp.vendor_id = ?
+   ORDER BY vp.paid_at DESC`,
+  [vendorId]
+);
+
+    res.json({
+      success: true,
+      data: {
+        totalNetEarnings:    parseFloat(totals.totalNetEarnings).toFixed(2),
+        totalKgSold:         parseFloat(totals.totalKgSold).toFixed(2),
+        totalPaid:           parseFloat(payoutTotals.totalPaid).toFixed(2),
+        pendingPayout:       parseFloat(pendingPayout).toFixed(2),
+        earningsByVegetable,
+        payouts,
+      },
+    });
+  } catch (err) {
+    logErr('VENDOR GET /earnings', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/vendor/profile  —  Screen 65
+// FIX: isAlsoCustomer now checks vendor_stock AND transactions
+//      to correctly handle dual-role users who may have 0 transactions
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/vendor/profile', verifyToken, isVendor, async (req, res) => {
+  const vendorId = req.user.id;
+  log('VENDOR GET /profile - vendorId:', vendorId);
+  try {
+    const [[user]] = await db.query(
+      `SELECT full_name AS vendorName, unique_id AS vendorId,
+              phone, nickname, created_at AS createdAt
+       FROM users WHERE id = ?`,
+      [vendorId]
+    );
+    if (!user) return res.status(404).json({ success: false, message: 'Not found' });
+
+    // FIX: check role column directly — most reliable for dual-role
+    // A user registered with "also a vendor" gets role='customer' but
+    // has vendor_stock records. We check both to be safe.
+    const [[roleCheck]] = await db.query(
+      `SELECT role FROM users WHERE id = ?`,
+      [vendorId]
+    );
+    const [[txnCheck]] = await db.query(
+      `SELECT COUNT(*) AS cnt FROM transactions WHERE customer_id = ?`,
+      [vendorId]
+    );
+    // isAlsoCustomer = true if they have customer transactions OR role contains customer
+    const isAlsoCustomer =
+  txnCheck.cnt > 0 || roleCheck.role === 'customer' || roleCheck.role === 'customer_vendor';
+
+    res.json({
+      success: true,
+      data: { ...user, isAlsoCustomer },
+    });
+  } catch (err) {
+    logErr('VENDOR GET /profile', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/vendor/payout/:id/receipt  —  Screen 64 (Payout Receipt)
+// NEVER shows commission (FR-12)
+// ─────────────────────────────────────────────────────────────────────────────
+app.get('/api/vendor/payout/:id/receipt', verifyToken, isVendor, async (req, res) => {
+  const vendorId = req.user.id;
+  const payoutId = parseInt(req.params.id);
+  log('VENDOR GET /payout/:id/receipt - payoutId:', payoutId);
+  try {
+    const [[payout]] = await db.query(
+  `SELECT vp.id, vp.amount_paid AS amount, vp.balance_after, vp.notes,
+          vp.paid_at AS created_at, u.full_name AS managerName
+   FROM vendor_payouts vp
+   LEFT JOIN users u ON u.id = vp.paid_by
+   WHERE vp.id = ? AND vp.vendor_id = ?`,
+  [payoutId, vendorId]
+);
+    if (!payout) return res.status(404).json({ success: false, message: 'Payout not found' });
+
+    const [[vendor]] = await db.query(
+      `SELECT full_name AS vendorName, unique_id AS vendorId FROM users WHERE id = ?`,
+      [vendorId]
+    );
+
+    // Vegetables sold up to this payout date
+    const [vegetables] = await db.query(
+      `SELECT ti.vegetable_name,
+              COALESCE(SUM(ti.quantity_kg), 0) AS total_kg,
+              COALESCE(SUM(ti.vendor_net),  0) AS net_earned
+       FROM transaction_items ti
+       INNER JOIN transactions t ON t.id = ti.transaction_id
+       WHERE ti.vendor_id = ? AND DATE(t.created_at) <= DATE(?)
+       GROUP BY ti.vegetable_name`,
+      [vendorId, payout.created_at]
+    );
+
+    // Total earned up to payout date
+    const [[earnedByDate]] = await db.query(
+      `SELECT COALESCE(SUM(ti.vendor_net), 0) AS totalEarned
+       FROM transaction_items ti
+       INNER JOIN transactions t ON t.id = ti.transaction_id
+       WHERE ti.vendor_id = ? AND DATE(t.created_at) <= DATE(?)`,
+      [vendorId, payout.created_at]
+    );
+
+    let shopName = 'SabziDukan';
+    try {
+      const [[settings]] = await db.query(`SELECT * FROM shop_settings LIMIT 1`);
+      shopName = settings?.shop_name || settings?.shopName || 'SabziDukan';
+    } catch (_) {}
+
+    res.json({
+      success: true,
+      data: {
+        shopName,
+        vendorName:       vendor.vendorName,
+        vendorId:         vendor.vendorId,
+        managerName:      payout.managerName,
+        payoutDate:       payout.created_at,
+        vegetables,
+        totalEarned:      parseFloat(earnedByDate.totalEarned).toFixed(2),
+        amountPaid:       parseFloat(payout.amount).toFixed(2),
+        remainingBalance: parseFloat(payout.balance_after || 0).toFixed(2),
+        notes:            payout.notes,
+        // commission: NEVER included (FR-12)
+      },
+    });
+  } catch (err) {
+    logErr('VENDOR GET /payout/:id/receipt', err);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// FIX: Add isVendor field to /api/customer/profile
+// So customer_profile.dart knows to show "Switch to Vendor View" button.
+// Find your existing GET /api/customer/profile route and update the
+// SELECT query and response to include isVendor as shown below:
+//
+// FIND this in your customer router:
+//   app.get('/api/customer/profile', verifyToken, ...)
+//
+// UPDATE the SELECT to add is_vendor column, OR add this check:
+// ─────────────────────────────────────────────────────────────────────────────
+//
+//   const [[vendorCheck]] = await db.query(
+//     `SELECT COUNT(*) AS cnt FROM vendor_stock WHERE vendor_id = ?`,
+//     [customerId]
+//   );
+//   const isVendor = vendorCheck.cnt > 0;
+//
+//   res.json({
+//     success: true,
+//     data: { ...profile, isVendor },   // ← ADD isVendor here
+//   });
+//
+// ─────────────────────────────────────────────────────────────────────────────
+
+
+// ============================================================
 // MOUNT ROUTERS
 // ============================================================
 app.use('/api/auth',     authRouter);
 app.use('/api/customer', customerRouter);
 app.use('/api/owner',    ownerRouter);
+// NOTE: vendor routes above are inline app.get() calls so they
+// don't need a separate router mount — they are already registered.
+// If you ever move them to a vendorRouter file, add:
+//   app.use('/api/vendor', vendorRouter);
 
 // ============================================================
 // HEALTH CHECK
 // ============================================================
 app.get('/api/health', (req, res) => {
-  res.json({ success: true, message: 'SabziDukan API running ✅', timestamp: new Date().toISOString() });
+  res.json({
+    success: true,
+    message: 'SabziDukan API running ✅',
+    timestamp: new Date().toISOString(),
+  });
 });
 
 // ============================================================
@@ -4748,7 +5297,10 @@ app.get('/api/health', (req, res) => {
 // ============================================================
 app.use((req, res) => {
   log('404 -', req.method, req.path);
-  res.status(404).json({ success: false, message: `Route ${req.method} ${req.path} not found` });
+  res.status(404).json({
+    success: false,
+    message: `Route ${req.method} ${req.path} not found`,
+  });
 });
 
 // ============================================================

@@ -14,6 +14,10 @@
 // ✅ FIX 12: Link → POST /manager/off-app-customers/:id/link
 // ✅ FIX 13: getManagerProfile → /manager/profile
 // ✅ FIX 14: changePassword → /manager/change-password
+// ✅ FIX 15: Removed duplicate vendor methods (were using wrong /api/ prefix)
+// ✅ FIX 16: Owner getVendorStock(int) renamed → getOwnerVendorStock(int)
+//            to avoid clash with vendor getVendorStock({String? status})
+//            now match vendor_screens.dart calls
 // ============================================================
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -349,7 +353,7 @@ class ApiService {
   static Future<Map<String, dynamic>> getVendorDetail(int id) =>
       _get('/owner/vendors/$id');
 
-  static Future<Map<String, dynamic>> getVendorStock(int id) =>
+  static Future<Map<String, dynamic>> getOwnerVendorStock(int id) =>
       _get('/owner/vendors/$id/stock');
 
   static Future<Map<String, dynamic>> getVendorPayouts(int id) =>
@@ -494,14 +498,14 @@ class ApiService {
       _get('/manager/vegetables');
 
   static Future<Map<String, dynamic>> saveParkedTransaction(
-    Map<String, dynamic> cartData) =>
-    _post('/manager/parked', {
-      'cart_data': cartData,
-      'customer_id': cartData['customer'] != null ? cartData['customer']['id'] : null,
-      'customer_name': cartData['customer'] != null ? cartData['customer']['full_name'] : null,
-      'payment_type': cartData['paymentType'] ?? 'cash',
-      'due_date': cartData['dueDate'],
-    });
+      Map<String, dynamic> cartData) =>
+      _post('/manager/parked', {
+        'cart_data': cartData,
+        'customer_id': cartData['customer'] != null ? cartData['customer']['id'] : null,
+        'customer_name': cartData['customer'] != null ? cartData['customer']['full_name'] : null,
+        'payment_type': cartData['paymentType'] ?? 'cash',
+        'due_date': cartData['dueDate'],
+      });
 
   static Future<Map<String, dynamic>> getParkedTransactions() =>
       _get('/manager/parked');
@@ -639,6 +643,11 @@ class ApiService {
       _post('/manager/off-app-customers/$offAppId/payment', {
         'amount': amount,
       });
+
+  static Future<Map<String, dynamic>> getWalkinSales({String? search}) async {
+  final q = (search != null && search.isNotEmpty) ? '?search=$search' : '';
+  return await _get('/manager/walkin-sales$q');
+}
 
   static Future<Map<String, dynamic>> recordOffAppPayment({
     required int customerId,
@@ -931,20 +940,42 @@ class ApiService {
   // ══════════════════════════════════════════════════════════
   // VENDOR SELF-SERVICE  (Screens 60 — 65)
   // ══════════════════════════════════════════════════════════
+  // NOTE: These are the ONLY vendor methods. No duplicates.
+  // vendor_screens.dart calls:
+  //   ApiService.getVendorDashboard()   → /vendor/dashboard
+  //   ApiService.getVendorStock()       → /vendor/stock  (list)
+  //   ApiService.getVendorStockDetail() → /vendor/stock/:id
+  //   ApiService.getVendorEarnings()    → /vendor/earnings
+  //   ApiService.getVendorProfile()     → /vendor/profile
+  // ══════════════════════════════════════════════════════════
 
   static Future<Map<String, dynamic>> getVendorDashboard() =>
       _get('/vendor/dashboard');
 
-  static Future<Map<String, dynamic>> getMyStock({String? status}) {
-    final query = status != null ? '?status=$status' : '';
-    return _get('/vendor/stock$query');
+  /// Stock list — used by _VendorStockTab in vendor_screens.dart
+  /// Also aliases getMyStock() for any legacy calls.
+  static Future<Map<String, dynamic>> getVendorStock({String? status}) {
+    final q = (status != null && status != 'all') ? '?status=$status' : '';
+    return _get('/vendor/stock$q');
   }
 
-  static Future<Map<String, dynamic>> getMyStockDetail(int intakeId) =>
-      _get('/vendor/stock/$intakeId');
+  /// Kept for backward compatibility inside api_service itself
+  static Future<Map<String, dynamic>> getMyStock({String? status}) =>
+      getVendorStock(status: status);
 
-  static Future<Map<String, dynamic>> getMyEarnings() =>
+  /// Stock detail — used by VendorStockDetailScreen in vendor_screens.dart
+  static Future<Map<String, dynamic>> getVendorStockDetail(int stockId) =>
+      _get('/vendor/stock/$stockId');
+
+  /// Kept for backward compatibility inside api_service itself
+  static Future<Map<String, dynamic>> getMyStockDetail(int intakeId) =>
+      getVendorStockDetail(intakeId);
+
+  static Future<Map<String, dynamic>> getVendorEarnings() =>
       _get('/vendor/earnings');
+
+  /// Alias used by _VendorEarningsTab
+  static Future<Map<String, dynamic>> getMyEarnings() => getVendorEarnings();
 
   static Future<Map<String, dynamic>> getMyPayoutHistory() =>
       _get('/vendor/payouts');
@@ -957,8 +988,8 @@ class ApiService {
       _put('/vendor/profile', {
         if (vendorName != null) 'vendorName': vendorName,
       });
-      
+
+  static Future<Map<String, dynamic>> getVendorPayoutReceiptVendor(
+          int payoutId) =>
+      _get('/vendor/payout/$payoutId/receipt');
 }
-
-
-

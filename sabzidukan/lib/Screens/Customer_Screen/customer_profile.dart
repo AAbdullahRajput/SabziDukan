@@ -2,6 +2,8 @@
 // SABZIDUKAN — CUSTOMER SCREENS
 // File 4: customer_profile.dart
 // Screens: 58 (Notifications) + 59 (Profile)
+// FIX: "Switch to Vendor View" button now navigates to
+//      VendorDashboardScreen(isUrdu, isAlsoCustomer: true)
 // ============================================================
 import 'package:flutter/material.dart';
 import '../../services/api_service.dart';
@@ -9,6 +11,7 @@ import 'Customer_Dashboard_Screen.dart';
 import '../Owner/owner_constants.dart' hide statusBadge, sectionCard, rowItem;
 import '../../services/auth_storage.dart';
 import '../Login_Screen.dart';
+import '../Vendor_Screen/vendor_screens.dart' show VendorDashboardScreen;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SCREEN 58 — CUSTOMER NOTIFICATIONS
@@ -285,7 +288,8 @@ class CustomerProfileScreen extends StatefulWidget {
 
 class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   bool _isLoading = true;
-  Map<String, dynamic> _profile = {};
+Map<String, dynamic> _profile = {};
+String? _userRole;
 
   // Password change
   final _oldPwCtrl = TextEditingController();
@@ -309,18 +313,23 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _isLoading = true);
-    final r = await ApiService.getCustomerProfile();
-    if (!mounted) return;
-    if (r['success'] == true) {
-      setState(() {
-        _profile = Map<String, dynamic>.from(r['data'] ?? {});
-        _isLoading = false;
-      });
-    } else {
-      setState(() => _isLoading = false);
-    }
+  setState(() => _isLoading = true);
+  final storedRole = await AuthStorage.getRole();
+  final r = await ApiService.getCustomerProfile();
+  if (!mounted) return;
+  if (r['success'] == true) {
+    setState(() {
+      _profile = Map<String, dynamic>.from(r['data'] ?? {});
+      _userRole = storedRole;
+      _isLoading = false;
+    });
+  } else {
+    setState(() {
+      _userRole = storedRole;
+      _isLoading = false;
+    });
   }
+}
 
   Future<void> _changePw() async {
     if (_oldPwCtrl.text.isEmpty || _newPwCtrl.text.isEmpty) {
@@ -363,44 +372,62 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   }
 
   void _onLogout() {
-  showDialog(
-    context: context,
-    builder: (ctx) => Directionality(
-      textDirection: widget.isUrdu ? TextDirection.rtl : TextDirection.ltr,
-      child: AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Text(widget.isUrdu ? 'لاگ آؤٹ' : 'Logout'),
-        content: Text(
-          widget.isUrdu
-              ? 'کیا آپ واقعی لاگ آؤٹ کرنا چاہتے ہیں؟'
-              : 'Are you sure you want to logout?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(widget.isUrdu ? 'نہیں' : 'Cancel')),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await AuthStorage.clearAll();
-              if (context.mounted) {
-                Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => const LoginScreen()),
-                  (route) => false,
-                );
-              }
-            },
-            child: Text(
-              widget.isUrdu ? 'ہاں' : 'Logout',
-              style: const TextStyle(color: Color(0xFFEF4444)))),
-        ],
+    showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: widget.isUrdu ? TextDirection.rtl : TextDirection.ltr,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Text(widget.isUrdu ? 'لاگ آؤٹ' : 'Logout'),
+          content: Text(
+            widget.isUrdu
+                ? 'کیا آپ واقعی لاگ آؤٹ کرنا چاہتے ہیں؟'
+                : 'Are you sure you want to logout?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(widget.isUrdu ? 'نہیں' : 'Cancel')),
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await AuthStorage.clearAll();
+                if (context.mounted) {
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(builder: (_) => const LoginScreen()),
+                    (route) => false,
+                  );
+                }
+              },
+              child: Text(
+                widget.isUrdu ? 'ہاں' : 'Logout',
+                style: const TextStyle(color: Color(0xFFEF4444)))),
+          ],
+        ),
       ),
-    ),
-  );
-}
+    );
+  }
+
+  // ── Switch to Vendor View ─────────────────────────────────
+  // Uses pushReplacement so the back button on VendorDashboard
+  // returns to Customer Dashboard, not this profile screen.
+  void _switchToVendor() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => VendorDashboardScreen(
+          isUrdu: widget.isUrdu,
+          isAlsoCustomer: true, // enables "Switch back to Customer" in vendor profile
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isVendor = _profile['isVendor'] == true || _profile['isVendor'] == 1;
+final isVendor = _profile['isVendor'] == true
+    || _profile['isVendor'] == 1
+    || _userRole == 'customer_vendor'
+    || _userRole == 'vendor';
     final name = (_profile['fullName'] ?? 'C').toString();
     final initials = name.split(' ').map((w) => w.isNotEmpty ? w[0] : '').take(2).join().toUpperCase();
 
@@ -615,18 +642,18 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
 
                       const Divider(height: 1, indent: 56),
 
-                      // Switch to Vendor view (if dual role — FR-01)
+                      // ── Switch to Vendor view (FR-01 dual role) ──────
                       if (isVendor) ...[
                         _settingTile(
                           icon: Icons.swap_horiz_rounded,
-                          title: widget.isUrdu ? 'وینڈر ویو پر جائیں' : 'Switch to Vendor View',
+                          title: widget.isUrdu
+                              ? 'وینڈر ویو پر جائیں'
+                              : 'Switch to Vendor View',
                           subtitle: widget.isUrdu
                               ? 'آپ کا وینڈر اکاؤنٹ'
                               : 'View your vendor account',
                           iconColor: const Color(0xFFF59E0B),
-                          onTap: () {
-                            // TODO: Navigate to VendorDashboardScreen
-                          },
+                          onTap: _switchToVendor, // ← wired up
                         ),
                         const Divider(height: 1, indent: 56),
                       ],
