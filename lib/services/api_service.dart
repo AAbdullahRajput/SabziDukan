@@ -24,8 +24,7 @@ import 'package:http/http.dart' as http;
 import 'auth_storage.dart';
 
 class ApiService {
-  static const String _base = 'http://192.168.100.63:3000/api';
-
+static const String _base = 'https://sabzidukan-production.up.railway.app/api';
   // ── AUTH HEADER ───────────────────────────────────────────
   static Future<Map<String, String>> _headers() async {
     final token = await AuthStorage.getToken();

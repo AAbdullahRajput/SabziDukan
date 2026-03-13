@@ -17,7 +17,7 @@ const Color textMuted   = Color(0xFF7A9080);
 // API HELPER  (all report calls)
 // ─────────────────────────────────────────────────────────────
 class _Api {
-  static const String _base = 'http://192.168.100.63:3000'; // ← change IP
+  static const String _base = 'https://sabzidukan-production.up.railway.app/api'; // ← change IP
 
   static Future<String?> _token() async {
     final p = await SharedPreferences.getInstance();
