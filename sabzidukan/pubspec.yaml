@@ -18,6 +18,16 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/logo/sabzidukan_logo.png"
+  adaptive_icon_background: "#1A3D2B"
+  adaptive_icon_foreground: "assets/logo/sabzidukan_logo.png"
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/logo/

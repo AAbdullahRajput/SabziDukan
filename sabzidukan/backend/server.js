@@ -25,20 +25,29 @@ const logErr= (label, err) => console.error(`[ERROR] ${label}:`, err.message || 
 // DATABASE
 // ============================================================
 const pool = mysql.createPool({
-  host:             process.env.DB_HOST,
-  user:             process.env.DB_USER,
-  password:         process.env.DB_PASSWORD,
-  database:         process.env.DB_NAME,
+  host:     process.env.DB_HOST,
+  port:     parseInt(process.env.DB_PORT) || 17738,
+  user:     process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
+  ssl: {
+    rejectUnauthorized: false  // Required for Aiven
+  },
   waitForConnections: true,
-  connectionLimit:  10,
-  queueLimit:       0,
+  connectionLimit: 10,
+  queueLimit: 0,
 });
+ 
 const db = pool.promise();
-
+ 
 db.getConnection()
-  .then(conn => { console.log('✅ MySQL Connected'); conn.release(); })
-  .catch(err  => console.error('❌ DB Connection Failed:', err.message));
-
+  .then(conn => {
+    console.log('✅ MySQL Connected to Aiven');
+    conn.release();
+  })
+  .catch(err => {
+    console.error('❌ DB Connection Failed:', err.message);
+  });
 // ============================================================
 // FIREBASE ADMIN
 // ============================================================
@@ -2445,14 +2454,9 @@ ownerRouter.get('/vegetables/:id/history', async (req, res) => {
 // ============================================================
 app.get('/api/manager/dashboard', verifyToken, isManager, async (req, res) => {
   const managerId = req.user.id;
- 
-  // ✅ FIX: Use Pakistan timezone (PKT = UTC+5) instead of raw UTC
-  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Karachi" }));
-  const today = now.toISOString().split('T')[0];
- 
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' });
   log('MANAGER /dashboard - managerId:', managerId, '| today:', today);
   try {
-    // ✅ FIX: Cash & Credit — count ALL transactions recorded by manager today (any status)
     const [[txnStats]] = await db.query(`
       SELECT
         COUNT(*) AS totalTxns,
@@ -2460,27 +2464,24 @@ app.get('/api/manager/dashboard', verifyToken, isManager, async (req, res) => {
         COALESCE(SUM(CASE WHEN type='credit' THEN total_amount ELSE 0 END), 0) AS creditGiven
       FROM transactions
       WHERE recorded_by = ?
-        AND DATE(CONVERT_TZ(created_at, '+00:00', '+05:00')) = ?
+        AND DATE(created_at) = ?
         AND is_return = 0
     `, [managerId, today]);
- 
-    // ✅ FIX: Payments received today by this manager (PKT timezone)
+
     const [[pymtStats]] = await db.query(`
       SELECT COALESCE(SUM(amount), 0) AS paymentsReceived
       FROM payments
       WHERE received_by = ?
-        AND DATE(CONVERT_TZ(paid_at, '+00:00', '+05:00')) = ?
+        AND DATE(paid_at) = ?
     `, [managerId, today]);
- 
-    // ✅ FIX: Vendor payouts today by this manager (PKT timezone)
+
     const [[vpStats]] = await db.query(`
       SELECT COALESCE(SUM(amount_paid), 0) AS vendorPayouts
       FROM vendor_payouts
       WHERE paid_by = ?
-        AND DATE(CONVERT_TZ(paid_at, '+00:00', '+05:00')) = ?
+        AND DATE(paid_at) = ?
     `, [managerId, today]);
- 
-    // Overdue customers (no timezone issue — just date comparison)
+
     const [[overdueRows]] = await db.query(`
       SELECT COUNT(DISTINCT customer_id) AS overdueCustomers
       FROM transactions
@@ -2489,12 +2490,12 @@ app.get('/api/manager/dashboard', verifyToken, isManager, async (req, res) => {
         AND due_date IS NOT NULL
         AND due_date < CURDATE()
     `);
- 
+
     log('MANAGER /dashboard - totalTxns:', txnStats.totalTxns,
         '| cash:', txnStats.cashCollected,
         '| credit:', txnStats.creditGiven,
         '| payments:', pymtStats.paymentsReceived);
- 
+
     res.json({
       success: true,
       data: {
